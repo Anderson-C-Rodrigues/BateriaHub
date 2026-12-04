@@ -1,9 +1,11 @@
 # BateriaHub
 
-Aplicativo local para Windows, preparado para o Logitech G321 LIGHTSPEED e o DELUX M900 Pro conectado pelo receptor USB. Abra **BateriaHub.exe** com dois cliques: ele inicia diretamente na bandeja, perto do relógio, sem abrir uma janela. Não precisa instalar bibliotecas, Node, Python, G HUB ou o programa da DELUX.
+Aplicativo local para Windows com detecção automática de periféricos. Lê porcentagens de bateria disponibilizadas pelos drivers do Windows e mantém a leitura direta do Logitech G321 LIGHTSPEED e do DELUX M900 Pro pelo receptor USB. Abra **BateriaHub.exe** com dois cliques: ele inicia diretamente na bandeja, perto do relógio, sem abrir uma janela. Não precisa instalar bibliotecas, Node, Python, G HUB ou o programa da DELUX.
 
 ## Uso
 
+- Para outros modelos, conecte ou emparelhe o aparelho no Windows, ligue-o e clique em **Atualizar**. O catálogo é consultado automaticamente a cada 30 segundos. A lista é dinâmica e o resumo tem botões **Anterior** e **Próximos** quando há mais de dois aparelhos.
+- **Bateria não informada** significa que o aparelho foi detectado, mas o Windows não forneceu uma porcentagem. Não há um comando USB universal para obter esse valor. **Conexão não confirmada** indica que a detecção não comprovou uma conexão atual; valores anteriores não são apresentados como bateria atual.
 - Mantenha os receptores USB conectados e ligue os dispositivos. O mouse pode precisar de um movimento ou clique para sair do repouso.
 - O G321 é consultado a cada 30 segundos. O mouse é acompanhado por suas transmissões automáticas; a porcentagem só aparece depois de duas leituras consecutivas iguais.
 - Clique uma vez no ícone da bandeja para ver um resumo compacto. Clique com o botão direito para acessar o painel, atualizar, testar um aviso ou sair.
@@ -18,6 +20,7 @@ Aplicativo local para Windows, preparado para o Logitech G321 LIGHTSPEED e o DEL
 
 ## Personalização
 
+- O seletor lista os aparelhos detectados, inclusive os ocultos. Marque **Ocultar este dispositivo** para removê-lo do painel, da bandeja e dos avisos; desmarque para trazê-lo de volta. Reabra as configurações após conectar um aparelho novo para atualizar o seletor.
 - Escolha um **nome** de até 32 caracteres, uma **cor RGB** pelo seletor ou código hexadecimal e um dos **oito ícones**: fone, mouse, teclado, controle, caixa de som, celular, bateria ou estrela.
 - Você também pode escolher uma imagem **PNG, JPG ou ICO de até 5 MB e 4096 × 4096 pixels**. O app mantém uma cópia local e preserva a proporção e a transparência. O arquivo original pode ser movido depois.
 - A prévia mostra a aparência antes de salvar. **Cancelar** descarta as mudanças de aparência; **Restaurar aparência** recupera o nome, a cor e o ícone originais daquele aparelho, preservando os ajustes de avisos.
@@ -43,7 +46,7 @@ O G321 é lido diretamente pelo receptor LIGHTSPEED, na interface HID FF00:0212.
 
 O DELUX M900 Pro é lido passivamente pelo receptor Xenta 1D57:FA60/FA65, com os modelos de relatório 30/50 e eventos 40/41. Nada é enviado ao mouse. O estado 3 indica **Carregando** (inclusive na base) e o estado 2 indica **Carga completa**. Ambos passam pela confirmação em duas mensagens consecutivas. Durante a carga, a porcentagem enviada pode ficar congelada; o app separa a última leitura conhecida e aguarda o sinal de carga completa em vez de mostrar uma progressão inventada. Em repouso, desligado ou sem uma leitura nova, a porcentagem anterior fica somente no histórico.
 
-Esta versão foi feita para os dois receptores USB identificados neste computador. Não implementa leitura por Bluetooth nem promete compatibilidade com outros periféricos. Se mudar o receptor ou usar outra revisão de firmware, a leitura pode precisar de adaptação.
+A leitura genérica usa as propriedades de bateria e conexão do Windows, incluindo aparelhos Bluetooth cujo driver disponibilize esses dados. Não realiza pareamento nem consulta GATT direta. O driver pode manter uma porcentagem em cache mesmo conectado. O fallback de bateria Bluetooth é uma propriedade opcional do driver, sem contrato público garantido pela Microsoft. Outros receptores proprietários podem ser detectados sem que sua bateria esteja acessível. A descoberta de teclados foi conferida neste PC; a leitura genérica ainda precisa de validação com periféricos Bluetooth reais. Revisões diferentes dos receptores USB dedicados também precisam de validação.
 
 Não altera DPI, botões, áudio, iluminação nem firmware. Não acessa microfone, não abre portas de rede e não envia dados para a internet. Preferências e histórico ficam na subpasta **data**. Não precisa de administrador em condições normais; se outro programa bloquear o receptor, o painel informa o erro e tenta reconectar.
 

@@ -65,7 +65,7 @@ namespace BateriaHub
     internal sealed class DeviceView
     {
         public string Id, Name, Detail, Status, Error;
-        public string ModelName;
+        public string ModelName, Transport, Source, IconKey;
         public DeviceStyle Style;
         public bool Receiver, Online, ExternalPower;
         public ChargeState Charge;
@@ -77,6 +77,8 @@ namespace BateriaHub
     internal sealed class DeviceData
     {
         public readonly string Id, Name;
+        public bool SystemDevice, ConnectionConfirmed;
+        public string Transport = "Receptor USB", Source = "USB HID", IconKey = "battery";
         public bool Receiver, ExternalPower;
         public ChargeState Charge;
         public bool ChargingEstimated;
@@ -86,6 +88,13 @@ namespace BateriaHub
         public string Error = "";
         public List<HistoryPoint> History = new List<HistoryPoint>();
         public DeviceData(string id, string name) { Id = id; Name = name; }
+        public void ApplyWindows(WindowsDevice record)
+        {
+            SystemDevice = true; Receiver = true; ConnectionConfirmed = record.Connected == true;
+            Transport = record.Transport; Source = record.Source; IconKey = record.IconKey;
+            if (ConnectionConfirmed) Receive(record.Level, record.Charge, false);
+            else { Level = null; Charge = ChargeState.Unknown; }
+        }
         public void Receive(int? level, bool power)
         {
             Receive(level, power ? ChargeState.Charging : ChargeState.OnBattery, false);
@@ -109,6 +118,7 @@ namespace BateriaHub
         }
         public DeviceView View()
         {
+            if (SystemDevice) return SystemView();
             bool online = Receiver && (DateTime.UtcNow - LastSeen).TotalSeconds < (Id == "g321" ? 75 : 15);
             ChargeState state = online ? Charge : ChargeState.Unknown;
             bool inferred = online && ChargingEstimated && chargeTracker.IsCharging(DateTime.UtcNow);
@@ -124,7 +134,16 @@ namespace BateriaHub
             else if (Error.Length > 0) detail = Error;
             else if (Receiver) detail = Id == "g321" ? "Ligue o fone e use a conexão LIGHTSPEED para receber a leitura." : "Mova ou clique no mouse. Ele pode estar em repouso, desligado ou no Bluetooth.";
             else detail = "Conecte o receptor USB deste dispositivo ao computador.";
-            return new DeviceView { Id = Id, Name = Name, Receiver = Receiver, Online = online, ExternalPower = online && (state == ChargeState.Charging || (Id == "m900" && Charge == ChargeState.Full)), Charge = state, ChargingEstimated = inferred, Level = online ? Level : null, LastLevel = LastLevel, LastSeen = LastSeen, LastLevelAt = LastLevelAt, Status = status, Detail = detail, Error = Error, History = new List<HistoryPoint>(History) };
+            return new DeviceView { Id = Id, Name = Name, Transport = Transport, Source = Source, IconKey = Id == "g321" ? "headset" : "mouse", Receiver = Receiver, Online = online, ExternalPower = online && (state == ChargeState.Charging || (Id == "m900" && Charge == ChargeState.Full)), Charge = state, ChargingEstimated = inferred, Level = online ? Level : null, LastLevel = LastLevel, LastSeen = LastSeen, LastLevelAt = LastLevelAt, Status = status, Detail = detail, Error = Error, History = new List<HistoryPoint>(History) };
+        }
+        DeviceView SystemView()
+        {
+            bool online = Receiver && ConnectionConfirmed && (DateTime.UtcNow - LastSeen).TotalSeconds < 75;
+            int? level = online ? Level : null;
+            ChargeState state = !online ? ChargeState.Unknown : level == 100 ? ChargeState.Full : Charge;
+            string status = !Receiver ? "Desconectado" : !ConnectionConfirmed ? "Conexão não confirmada" : !online ? "Aguardando atualização" : !level.HasValue ? "Bateria não informada" : state == ChargeState.Charging ? "Carregando" : state == ChargeState.Full ? "Carga completa" : "Conectado";
+            string detail = !online ? "A leitura anterior não é apresentada como bateria atual. Conecte ou acorde o dispositivo e atualize." : !level.HasValue ? "Dispositivo detectado. O Windows não forneceu uma porcentagem de bateria; alguns receptores USB precisam de integração própria." : "Bateria disponibilizada pelo Windows. O valor pode ser armazenado em cache pelo driver; o carregamento só aparece quando informado pelo sistema.";
+            return new DeviceView { Id = Id, Name = Name, Transport = Transport, Source = Source, IconKey = IconKey, Receiver = Receiver, Online = online, Level = level, LastLevel = LastLevel, LastSeen = LastSeen, LastLevelAt = LastLevelAt, Charge = state, ExternalPower = online && Charge == ChargeState.Charging, Status = status, Detail = detail, Error = Error, History = new List<HistoryPoint>(History) };
         }
     }
     internal sealed class BatteryMonitor : IDisposable
@@ -132,6 +151,12 @@ namespace BateriaHub
         readonly object gate = new object();
         readonly DeviceData headset = new DeviceData("g321", "Logitech G321");
         readonly DeviceData mouse = new DeviceData("m900", "DELUX M900 Pro");
+        readonly Dictionary<string, DeviceData> discovered = new Dictionary<string, DeviceData>();
+        Dictionary<string, List<HistoryPoint>> savedHistory = new Dictionary<string, List<HistoryPoint>>();
+        readonly WindowsDeviceSource windows = new WindowsDeviceSource();
+        int windowsRevision;
+        bool windowsHeadset, windowsMouse;
+        public string DiscoveryError = "";
         readonly Dictionary<string, HidConnection> connections = new Dictionary<string, HidConnection>();
         readonly AutoResetEvent wake = new AutoResetEvent(false);
         readonly string dataPath;
@@ -154,6 +179,7 @@ namespace BateriaHub
                 if (!File.Exists(dataPath)) return;
                 Dictionary<string, List<HistoryPoint>> saved = new JavaScriptSerializer().Deserialize<Dictionary<string, List<HistoryPoint>>>(File.ReadAllText(dataPath));
                 if (saved == null) return;
+                savedHistory = saved;
                 foreach (DeviceData d in new[] { headset, mouse })
                 {
                     List<HistoryPoint> points;
@@ -170,7 +196,12 @@ namespace BateriaHub
             try
             {
                 string json;
-                lock (gate) json = new JavaScriptSerializer().Serialize(new Dictionary<string, List<HistoryPoint>> { { "g321", headset.History }, { "m900", mouse.History } });
+                lock (gate)
+                {
+                    Dictionary<string, List<HistoryPoint>> history = new Dictionary<string, List<HistoryPoint>>(savedHistory);
+                    foreach (DeviceData device in discovered.Values.Concat(new[] { headset, mouse })) history[device.Id] = device.History;
+                    json = new JavaScriptSerializer().Serialize(history);
+                }
                 Directory.CreateDirectory(Path.GetDirectoryName(dataPath));
                 string temporary = dataPath + ".tmp";
                 File.WriteAllText(temporary, json);
@@ -179,8 +210,42 @@ namespace BateriaHub
             catch (IOException) { }
             catch (UnauthorizedAccessException) { }
         }
-        public DeviceView[] Snapshot() { lock (gate) return new[] { headset.View(), mouse.View() }; }
-        public void Refresh() { refresh = true; wake.Set(); }
+        public DeviceView[] Snapshot()
+        {
+            lock (gate) return new[] { headset, mouse }.Where(d => d.Receiver || d.LastLevel.HasValue).Concat(discovered.Values.OrderBy(d => d.Name).ThenBy(d => d.Id)).Select(d => d.View()).ToArray();
+        }
+        public void Refresh() { refresh = true; wake.Set(); windows.Refresh(); }
+        void UpdateWindows()
+        {
+            int revision; string error;
+            WindowsDevice[] found = windows.Snapshot(out revision, out error);
+            if (revision == windowsRevision) return;
+            lock (gate)
+            {
+                windowsRevision = revision; DiscoveryError = error;
+                windowsHeadset = found.Any(d => d.KnownId == "g321"); windowsMouse = found.Any(d => d.KnownId == "m900");
+                headset.Receiver |= windowsHeadset; mouse.Receiver |= windowsMouse;
+                foreach (DeviceData previous in discovered.Values) previous.Receiver = false;
+                foreach (WindowsDevice record in found)
+                {
+                    if (record.KnownId != null) continue;
+                    string id = DeviceDiscovery.StableId(record.Key);
+                    DeviceData device;
+                    if (!discovered.TryGetValue(id, out device))
+                    {
+                        device = new DeviceData(id, record.Name ?? "Dispositivo") { SystemDevice = true };
+                        List<HistoryPoint> history;
+                        if (savedHistory.TryGetValue(id, out history) && history != null)
+                        {
+                            device.History = history.Where(p => p != null && p.Level >= 0 && p.Level <= 100 && p.At <= DateTime.UtcNow && (DateTime.UtcNow - p.At).TotalHours <= 24).OrderBy(p => p.At).ToList();
+                            if (device.History.Count > 0) { HistoryPoint last = device.History.Last(); device.LastLevel = last.Level; device.LastLevelAt = last.At; }
+                        }
+                        discovered.Add(id, device);
+                    }
+                    device.ApplyWindows(record);
+                }
+            }
+        }
         void Receive(HidInfo info, byte[] buffer)
         {
             lock (gate)
@@ -207,8 +272,8 @@ namespace BateriaHub
             if (selected.Any(i => i.IsMouse && i.Page == 0x000A)) selected.RemoveAll(i => i.IsMouse && i.Page != 0x000A);
             lock (gate)
             {
-                headset.Receiver = all.Any(i => i.Vendor == 0x046D && i.Product == 0x0B39);
-                mouse.Receiver = all.Any(i => i.Vendor == 0x1D57);
+                headset.Receiver = windowsHeadset || all.Any(i => i.Vendor == 0x046D && i.Product == 0x0B39);
+                mouse.Receiver = windowsMouse || all.Any(i => i.Vendor == 0x1D57 && (i.Product == 0xFA65 || i.Product == 0xFA60));
                 Interfaces = all.Select(i => String.Format("{0:X4}:{1:X4} page={2:X4} usage={3:X4} input={4} feature={5}", i.Vendor, i.Product, i.Page, i.Usage, i.InputLength, i.FeatureLength)).ToList();
                 ScanError = "";
             }
@@ -250,6 +315,7 @@ namespace BateriaHub
                 {
                     bool requested = refresh; refresh = false;
                     DateTime now = DateTime.UtcNow;
+                    UpdateWindows();
                     if (requested || now >= nextScan)
                     {
                         try { Scan(); } catch (Exception ex) { lock (gate) ScanError = ex.Message; }
@@ -266,6 +332,6 @@ namespace BateriaHub
             }
             finally { foreach (HidConnection c in connections.Values) c.Dispose(); connections.Clear(); Save(); }
         }
-        public void Dispose() { stopped = true; wake.Set(); worker.Join(2500); }
+        public void Dispose() { stopped = true; wake.Set(); worker.Join(2500); windows.Dispose(); }
     }
 }

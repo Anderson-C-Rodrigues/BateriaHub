@@ -1,113 +1,140 @@
 using System;
+using System.Collections.Generic;
 using System.Drawing;
 using System.Linq;
 using System.Windows.Forms;
 
 namespace BateriaHub
 {
+    internal sealed class DeviceTile : Control
+    {
+        readonly TrayApplication owner;
+        readonly Button edit;
+        readonly ToolTip tips = new ToolTip();
+        public DeviceView Device;
+        public bool History;
+        public DeviceTile(TrayApplication owner)
+        {
+            this.owner = owner; DoubleBuffered = true; BackColor = Theme.Background;
+            edit = Theme.Button("Editar", false, (s, e) => owner.OpenSettings(Device.Id)); edit.Size = new Size(65, 28); Controls.Add(edit);
+        }
+        public void Update(DeviceView device, bool history)
+        {
+            Device = device; History = history; AccessibleName = device.Name + ". " + Theme.Level(device) + ". " + Theme.Status(device) + ". " + device.Detail;
+            tips.SetToolTip(this, device.ModelName + "\n" + device.Source + "\n" + device.Detail); Invalidate();
+        }
+        protected override void OnResize(EventArgs e) { base.OnResize(e); if (edit != null) edit.Location = new Point(Width - 83, 16); }
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            base.OnPaint(e); if (Device == null) return; Graphics g = e.Graphics; Theme.Prepare(g); DeviceView d = Device; Color accent = Theme.Accent(d);
+            Theme.Box(g, new RectangleF(1, 1, Width - 3, Height - 3), Theme.Surface, Theme.Border, 14);
+            Theme.Device(g, d, 19, 17, accent);
+            Theme.Label(g, d.Name, 19, Theme.Ink, new RectangleF(20, 61, Width - 40, 29), true);
+            Theme.Label(g, d.Transport ?? "Dispositivo", 11, Theme.Muted, new RectangleF(21, 93, Width - 42, 20));
+            Theme.Text(g, Theme.Level(d), 44, Theme.Ink, 16, 110, true);
+            if (d.Charge == ChargeState.Charging) Theme.Bolt(g, Width - 65, 123, accent, 32);
+            Theme.BatteryBar(g, new RectangleF(22, 175, Width - 44, 6), d, owner.Phase);
+            Theme.Label(g, Theme.Status(d), 13, d.Online ? accent : Theme.Muted, new RectangleF(20, 192, Width - 40, 22), true);
+            string note = !d.Level.HasValue && d.LastLevel.HasValue ? "Última leitura: " + d.LastLevel + "% · " + d.LastLevelAt.ToLocalTime().ToString("HH:mm") : d.Source ?? "";
+            Theme.Label(g, note, 10.5f, Theme.Muted, new RectangleF(20, 219, Width - 40, 22));
+            if (!History) return;
+            Theme.Text(g, "Últimas 24 horas", 11, Theme.Muted, 20, 255);
+            var points = d.History.Where(p => (DateTime.UtcNow - p.At).TotalHours <= 24).ToArray();
+            if (points.Length < 2) { Theme.Text(g, "Aguardando mais leituras", 11, Theme.Muted, 20, 287); return; }
+            DateTime start = points[0].At; double span = Math.Max(60, (DateTime.UtcNow - start).TotalSeconds);
+            PointF? previous = null; DateTime previousAt = DateTime.MinValue;
+            using (Pen pen = new Pen(accent, 2))
+            foreach (HistoryPoint point in points)
+            {
+                PointF current = new PointF(23 + (float)((point.At - start).TotalSeconds / span) * (Width - 47), 325 - point.Level * .43f);
+                if (previous.HasValue && (point.At - previousAt).TotalMinutes < 5) g.DrawLine(pen, previous.Value, current);
+                using (SolidBrush brush = new SolidBrush(accent)) g.FillEllipse(brush, current.X - 2, current.Y - 2, 4, 4);
+                previous = current; previousAt = point.At;
+            }
+        }
+        protected override void Dispose(bool disposing) { if (disposing) tips.Dispose(); base.Dispose(disposing); }
+    }
+    internal sealed class DeviceGrid : Panel
+    {
+        readonly TrayApplication owner;
+        readonly Dictionary<string, DeviceTile> tiles = new Dictionary<string, DeviceTile>();
+        public bool History;
+        public DeviceGrid(TrayApplication owner) { this.owner = owner; AutoScroll = true; BackColor = Theme.Background; DoubleBuffered = true; Resize += (s, e) => RefreshDevices(); }
+        public void RefreshDevices()
+        {
+            DeviceView[] devices = owner.Devices ?? new DeviceView[0];
+            foreach (string id in tiles.Keys.Where(id => !devices.Any(d => d.Id == id)).ToArray()) { tiles[id].Dispose(); tiles.Remove(id); }
+            int columns = ClientSize.Width >= 700 ? 2 : 1, gap = 14, width = Math.Max(280, (ClientSize.Width - 22 - gap * (columns - 1)) / columns), height = History ? 345 : 254;
+            Point scroll = AutoScrollPosition;
+            for (int i = 0; i < devices.Length; i++)
+            {
+                DeviceTile tile;
+                if (!tiles.TryGetValue(devices[i].Id, out tile)) { tile = new DeviceTile(owner); tiles.Add(devices[i].Id, tile); Controls.Add(tile); }
+                tile.SetBounds(i % columns * (width + gap) + scroll.X, i / columns * (height + gap) + scroll.Y, width, height); tile.Update(devices[i], History);
+            }
+            AutoScrollMinSize = new Size(0, ((devices.Length + columns - 1) / columns) * (height + gap)); Invalidate();
+        }
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            base.OnPaint(e); if (tiles.Count > 0) return;
+            Theme.Text(e.Graphics, "Nenhum dispositivo visível por enquanto", 19, Theme.Ink, 18, 35, true);
+            Theme.Text(e.Graphics, "Conecte ou emparelhe seus aparelhos no Windows e clique em Atualizar.", 12, Theme.Muted, 18, 76);
+            Theme.Text(e.Graphics, "Aparelhos ocultos podem ser reativados em Personalizar.", 12, Theme.Muted, 18, 104);
+        }
+    }
     internal sealed class Dashboard : Form
     {
         readonly TrayApplication owner;
+        readonly DeviceGrid grid;
         readonly System.Windows.Forms.Timer animation;
         readonly Button refresh, history, hide, customize, notifications;
         readonly CheckBox low, full, startup;
-        readonly ToolTip tips = new ToolTip();
-        bool expanded, loading;
+        bool loading;
         public Dashboard(TrayApplication owner)
         {
-            this.owner = owner; Text = Program.Title; BackColor = Theme.Background; ForeColor = Theme.Ink;
-            Font = new Font("Segoe UI", 10); FormBorderStyle = FormBorderStyle.FixedSingle; MaximizeBox = false; AutoScaleMode = AutoScaleMode.None;
-            ClientSize = new Size(820, 530); StartPosition = FormStartPosition.CenterScreen; DoubleBuffered = true; Icon = Theme.Icon(Theme.Mint, null, false);
+            this.owner = owner; Text = Program.Title; BackColor = Theme.Background; ForeColor = Theme.Ink; Font = new Font("Segoe UI", 10);
+            MinimumSize = new Size(780, 560); ClientSize = new Size(850, 680); StartPosition = FormStartPosition.CenterScreen; DoubleBuffered = true; Icon = Theme.Icon(Theme.Mint, null, false);
+            grid = new DeviceGrid(owner); Controls.Add(grid);
             refresh = Theme.Button("Atualizar", true, (s, e) => owner.Refresh());
-            history = Theme.Button("Ver histórico", false, (s, e) => { expanded = !expanded; history.Text = expanded ? "Ocultar histórico" : "Ver histórico"; ClientSize = new Size(820, expanded ? 675 : 530); LayoutControls(); Invalidate(); });
+            history = Theme.Button("Ver histórico", false, (s, e) => { grid.History = !grid.History; history.Text = grid.History ? "Ocultar histórico" : "Ver histórico"; grid.RefreshDevices(); });
             hide = Theme.Button("Recolher", false, (s, e) => Hide());
             customize = Theme.Button("Personalizar", false, (s, e) => owner.OpenSettings());
             notifications = Theme.Button("Avisos", false, (s, e) => owner.OpenNotificationHistory(this));
-            Button editHeadset = Theme.Button("Editar", false, (s, e) => owner.OpenSettings("g321")); editHeadset.SetBounds(317, 130, 63, 27);
-            Button editMouse = Theme.Button("Editar", false, (s, e) => owner.OpenSettings("m900")); editMouse.SetBounds(712, 130, 63, 27);
-            loading = true;
-            low = new CheckBox { Text = "Bateria baixa", Checked = owner.Settings.Alerts, AutoSize = true, ForeColor = Theme.Muted };
-            full = new CheckBox { Text = "Carga completa (100%)", Checked = owner.Settings.FullAlerts, AutoSize = true, ForeColor = Theme.Muted };
-            startup = new CheckBox { Text = "Iniciar com o Windows", Checked = owner.IsStartupEnabled(), AutoSize = true, ForeColor = Theme.Muted };
+            low = new CheckBox { Text = "Bateria baixa", AutoSize = true, ForeColor = Theme.Muted };
+            full = new CheckBox { Text = "Carga completa (100%)", AutoSize = true, ForeColor = Theme.Muted };
+            startup = new CheckBox { Text = "Iniciar com o Windows", AutoSize = true, ForeColor = Theme.Muted };
             low.CheckedChanged += (s, e) => { if (!loading) { owner.Settings.Alerts = low.Checked; owner.SaveSettings(); } };
             full.CheckedChanged += (s, e) => { if (!loading) { owner.Settings.FullAlerts = full.Checked; owner.SaveSettings(); } };
-            startup.CheckedChanged += (s, e) => { if (!loading && !owner.SetStartup(startup.Checked)) { loading = true; startup.Checked = !startup.Checked; loading = false; } };
-            Controls.AddRange(new Control[] { refresh, history, hide, customize, notifications, editHeadset, editMouse, low, full, startup }); loading = false;
-            tips.SetToolTip(full, "Mostra um aviso na tela ao chegar a 100%, mesmo sem o painel aberto. Não repete o aviso até um novo ciclo de carga.");
-            tips.SetToolTip(low, "Ativa os avisos de bateria baixa. Escolha o limite de cada dispositivo em Personalizar > Avisos.");
+            startup.CheckedChanged += (s, e) => { if (!loading && !owner.SetStartup(startup.Checked)) RefreshState(); };
+            Controls.AddRange(new Control[] { refresh, history, hide, customize, notifications, low, full, startup });
             FormClosing += (s, e) => { if (e.CloseReason == CloseReason.UserClosing) { e.Cancel = true; Hide(); } };
-            Resize += (s, e) => { if (WindowState == FormWindowState.Minimized) { Hide(); WindowState = FormWindowState.Normal; } };
+            Resize += (s, e) => { if (WindowState == FormWindowState.Minimized) { Hide(); WindowState = FormWindowState.Normal; } LayoutControls(); };
             HandleCreated += (s, e) => Theme.DarkTitle(this);
-            animation = new System.Windows.Forms.Timer { Interval = 40 }; animation.Tick += (s, e) => { if (Visible && owner.ShouldAnimate) Invalidate(); };
+            animation = new System.Windows.Forms.Timer { Interval = 50 }; animation.Tick += (s, e) => { if (Visible && owner.ShouldAnimate) foreach (Control tile in grid.Controls) tile.Invalidate(); };
             VisibleChanged += (s, e) => { if (Visible) animation.Start(); else animation.Stop(); };
             LayoutControls(); RefreshState();
         }
         void LayoutControls()
         {
-            int extra = expanded ? 145 : 0;
-            low.Location = new Point(28, 401 + extra); full.Location = new Point(250, 401 + extra); startup.Location = new Point(520, 401 + extra);
-            refresh.SetBounds(27, 469 + extra, 138, 37); history.SetBounds(177, 469 + extra, 154, 37); hide.SetBounds(655, 469 + extra, 138, 37);
-            customize.SetBounds(343, 469 + extra, 148, 37); notifications.SetBounds(503, 469 + extra, 140, 37);
+            if (grid == null) return;
+            int w = ClientSize.Width, bottom = ClientSize.Height;
+            grid.SetBounds(24, 110, w - 48, Math.Max(180, bottom - 260));
+            low.Location = new Point(28, bottom - 130); full.Location = new Point(228, bottom - 130); startup.Location = new Point(500, bottom - 130);
+            refresh.SetBounds(27, bottom - 60, 126, 37); history.SetBounds(163, bottom - 60, 146, 37); customize.SetBounds(319, bottom - 60, 141, 37); notifications.SetBounds(470, bottom - 60, 126, 37); hide.SetBounds(ClientSize.Width - 160, bottom - 60, 133, 37);
         }
         public void RefreshState()
         {
             loading = true; low.Checked = owner.Settings.Alerts; full.Checked = owner.Settings.FullAlerts; startup.Checked = owner.IsStartupEnabled(); loading = false;
-            AccessibleName = "BateriaHub. " + owner.Summary; Invalidate();
+            AccessibleName = "BateriaHub. " + owner.Summary; grid.RefreshDevices(); Invalidate();
         }
         protected override void OnPaint(PaintEventArgs e)
         {
             base.OnPaint(e); Graphics g = e.Graphics; Theme.Prepare(g);
-            Theme.Text(g, "Seu setup", 29, Theme.Ink, 25, 24, true);
-            Theme.Text(g, "As baterias em dia. A janela, só quando você quiser.", 15, Theme.Muted, 27, 66);
-            Theme.Text(g, "BateriaHub", 14, Theme.Mint, 703, 35, true);
-            if (owner.Devices == null) return;
-            DrawCard(g, owner.Devices[0], 27); DrawCard(g, owner.Devices[1], 422);
-            int extra = expanded ? 145 : 0;
-            if (expanded) DrawHistory(g);
-            using (Pen p = new Pen(Theme.Border)) g.DrawLine(p, 28, 370 + extra, 792, 370 + extra);
-            Theme.Text(g, "Avisos na tela", 14, Theme.Ink, 26, 376 + extra, true);
-            string note = owner.Paused ? "Avisos pausados até " + owner.Settings.SnoozeUntilUtc.ToLocalTime().ToString("HH:mm") + ". O monitoramento continua." : String.IsNullOrEmpty(owner.ErrorHint) ? "Personalize cores, nomes, ícones e limites de aviso para deixar o setup do seu jeito." : owner.ErrorHint;
-            Theme.Text(g, note, 12.5f, Theme.Muted, 27, 438 + extra);
+            Theme.Text(g, "Seus dispositivos", 28, Theme.Ink, 25, 22, true);
+            Theme.Label(g, (owner.Devices == null ? 0 : owner.Devices.Length) + " visíveis · " + owner.DiscoveryHint, 12, Theme.Muted, new RectangleF(27, 69, ClientSize.Width - 54, 25));
+            string note = owner.Paused ? "Avisos pausados. O monitoramento continua." : String.IsNullOrEmpty(owner.ErrorHint) ? "Sem porcentagem? O dispositivo foi detectado, mas o driver pode não informar a bateria." : owner.ErrorHint;
+            Theme.Label(g, note, 11.5f, Theme.Muted, new RectangleF(27, ClientSize.Height - 96, ClientSize.Width - 54, 25));
         }
-        void DrawCard(Graphics g, DeviceView d, float x)
-        {
-            float y = 110; Color accent = Theme.Accent(d);
-            Theme.Box(g, new RectangleF(x, y, 371, 239), Theme.Surface, Theme.Border, 15);
-            Theme.Device(g, d, x + 19, y + 17, accent);
-            Theme.Label(g, d.Name, 20, Theme.Ink, new RectangleF(x + 20, y + 64, 329, 29), true);
-            Theme.Text(g, d.Id == "g321" ? "LIGHTSPEED" : "SEM FIO · 2,4 GHz", 12, Theme.Muted, x + 21, y + 93);
-            Theme.Text(g, Theme.Level(d), 51, Theme.Ink, x + 15, y + 111, true);
-            if (d.Charge == ChargeState.Charging) Theme.Bolt(g, x + 292, y + 121, accent, 37);
-            else if (d.Charge == ChargeState.Full) Theme.Text(g, "✓", 30, accent, x + 307, y + 121, true);
-            Theme.BatteryBar(g, new RectangleF(x + 22, y + 176, 327, 6), d, owner.Phase);
-            string status = Theme.Status(d);
-            Theme.Text(g, status, 14, d.Online ? accent : Theme.Muted, x + 20, y + 196, true);
-            if (!d.Level.HasValue && d.LastLevel.HasValue) Theme.Text(g, "Última: " + d.LastLevel + "%", 12, Theme.Muted, x + 238, y + 199);
-        }
-        void DrawHistory(Graphics g)
-        {
-            Theme.Text(g, "Últimas 24 horas", 14, Theme.Ink, 28, 369, true);
-            Theme.Label(g, owner.Devices[0].Name, 12, Theme.Accent(owner.Devices[0]), new RectangleF(435, 372, 165, 20)); Theme.Label(g, owner.Devices[1].Name, 12, Theme.Accent(owner.Devices[1]), new RectangleF(622, 372, 171, 20));
-            var points = owner.Devices.SelectMany(d => d.History).Where(p => (DateTime.UtcNow - p.At).TotalHours < 24).ToArray();
-            if (points.Length < 2) { Theme.Text(g, "O histórico aparece conforme as leituras chegam.", 14, Theme.Muted, 28, 419); return; }
-            DateTime start = points.Min(p => p.At), end = DateTime.UtcNow;
-            double span = Math.Max(60, (end - start).TotalSeconds);
-            float left = 66, top = 403, right = 789, bottom = 479;
-            using (Pen p = new Pen(Theme.Border)) { g.DrawLine(p, left, top, right, top); g.DrawLine(p, left, bottom, right, bottom); }
-            Theme.Text(g, "100%", 11, Theme.Muted, 28, top - 5); Theme.Text(g, "0%", 11, Theme.Muted, 39, bottom - 9);
-            foreach (DeviceView d in owner.Devices)
-            {
-                HistoryPoint previous = null; PointF previousPoint = PointF.Empty;
-                using (Pen pen = new Pen(Theme.Accent(d), 2)) using (SolidBrush brush = new SolidBrush(pen.Color))
-                foreach (HistoryPoint point in d.History.Where(p => p.At >= start))
-                {
-                    PointF current = new PointF(left + (float)((point.At - start).TotalSeconds / span) * (right - left), bottom - point.Level / 100f * (bottom - top));
-                    if (previous != null && (point.At - previous.At).TotalMinutes < 5) g.DrawLine(pen, previousPoint, current);
-                    g.FillEllipse(brush, current.X - 2, current.Y - 2, 4, 4); previous = point; previousPoint = current;
-                }
-            }
-            Theme.Text(g, start.ToLocalTime().ToString("HH:mm"), 11, Theme.Muted, left, 486); Theme.Text(g, "agora", 11, Theme.Muted, right - 33, 486);
-        }
-        protected override void Dispose(bool disposing) { if (disposing) { animation.Dispose(); tips.Dispose(); Icon.Dispose(); } base.Dispose(disposing); }
+        protected override void Dispose(bool disposing) { if (disposing) { animation.Dispose(); Icon.Dispose(); } base.Dispose(disposing); }
     }
 }

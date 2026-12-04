@@ -1,12 +1,16 @@
 # BateriaHub
 
-A local Windows system tray battery monitor for the **Logitech G321 LIGHTSPEED** and **DELUX M900 Pro**, using their USB receivers. The interface is currently in Brazilian Portuguese.
+A local Windows system tray battery monitor with automatic peripheral discovery. It reads battery percentages exposed by Windows drivers, including supported Bluetooth devices, and keeps direct USB receiver support for the **Logitech G321 LIGHTSPEED** and **DELUX M900 Pro**. The interface is currently in Brazilian Portuguese.
 
-[Download Windows build](https://github.com/Anderson-C-Rodrigues/BateriaHub/releases/tag/v0.1.0) · [Português](README.md) · [Contributing](CONTRIBUTING.md)
+[Download Windows build](https://github.com/Anderson-C-Rodrigues/BateriaHub/releases/tag/v0.2.0) · [Português](README.md) · [Contributing](CONTRIBUTING.md)
 
 ## Compatibility
 
-This is an early public release, validated on one PC with a G321 receiver `046D:0B39` and a DELUX Xenta receiver `1D57:FA65`. The decoder also recognizes `FA60` receivers with report models `30` / `50`; those hardware revisions need additional validation. Bluetooth and other devices are not implemented.
+Direct USB reading was validated on one PC with a G321 receiver `046D:0B39` and a DELUX Xenta receiver `1D57:FA65`. The decoder also recognizes `FA60` receivers with report models `30` / `50`; those hardware revisions need additional validation. Two additional keyboards were discovered on that PC without battery data. The generic Windows/Bluetooth provider has automated coverage but still needs validation with real Bluetooth peripherals.
+
+Detection does not guarantee battery access: devices without a percentage supplied by their driver display **Bateria não informada**. Proprietary USB receivers may need a dedicated integration. There is no direct GATT reader. Windows may cache readings, and an optional Bluetooth driver property used as fallback is not a documented Microsoft API contract. Discovery alone does not establish a connection; unconfirmed or disconnected devices do not produce live readings or battery alerts.
+
+The dashboard, tray, history and per-device settings support a variable number of devices. Hide unwanted entries in **Personalizar > Dispositivos > Ocultar este dispositivo**; hidden entries remain in settings while discovered. New installations do not show nonexistent G321/M900 cards. Windows discovery runs every 30 seconds; **Atualizar** requests a refresh.
 
 The G321 reports its percentage but not a direct charging flag. Charging is inferred from two consistent percentage increases and is labeled as estimated. For the M900 Pro, the charging percentage may be frozen; the app waits for the separate full-charge state rather than inventing progress.
 

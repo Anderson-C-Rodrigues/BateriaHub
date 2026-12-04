@@ -64,9 +64,21 @@ namespace BateriaHub
             if (!Devices.TryGetValue(id, out style) || style == null) { style = DeviceStyle.Default(id); Devices[id] = style; }
             style.Normalize(id); return style;
         }
+        public DeviceStyle StyleFor(DeviceView device)
+        {
+            DeviceStyle style;
+            if (!Devices.TryGetValue(device.Id, out style) || style == null)
+            {
+                style = DeviceStyle.Default(device.Id); style.Name = DeviceStyle.CleanName(device.Name, "Dispositivo");
+                if (DeviceStyle.Icons.Contains(device.IconKey)) style.IconKey = device.IconKey;
+                Devices[device.Id] = style;
+            }
+            return StyleFor(device.Id);
+        }
         public void Normalize()
         {
             StyleFor("g321"); StyleFor("m900");
+            foreach (string id in Devices.Keys.ToArray()) StyleFor(id);
             NotificationSeconds = Math.Max(4, Math.Min(20, NotificationSeconds));
             NotificationPosition = NotificationLayout.ValidPosition(NotificationPosition);
             NotificationScalePercent = NotificationLayout.ValidScale(NotificationScalePercent);

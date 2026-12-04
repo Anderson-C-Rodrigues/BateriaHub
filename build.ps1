@@ -18,7 +18,7 @@ $versionCode = 'using System.Reflection;' + [Environment]::NewLine + '[assembly:
 $manifest = Join-Path $buildFolder 'Build.app.manifest'
 $manifestText = (Get-Content -LiteralPath (Join-Path $projectFolder 'app.manifest') -Raw).Replace('version="0.1.0.0"', ('version="' + $version + '.0"'))
 [IO.File]::WriteAllText($manifest, $manifestText, [Text.UTF8Encoding]::new($false))
-$sourceFiles = @('AssemblyInfo.cs', 'NativeHid.cs', 'Monitor.cs', 'Customization.cs', 'Alerts.cs', 'Theme.cs', 'NotificationLayout.cs', 'PopupForms.cs', 'TrayApplication.cs', 'Dashboard.cs', 'SettingsForm.cs', 'NotificationHistoryForm.cs', 'Tests.cs', 'Program.cs') | ForEach-Object { Join-Path $projectFolder $_ }
+$sourceFiles = @('AssemblyInfo.cs', 'NativeHid.cs', 'WindowsDevices.cs', 'Monitor.cs', 'Customization.cs', 'Alerts.cs', 'Theme.cs', 'NotificationLayout.cs', 'PopupForms.cs', 'TrayApplication.cs', 'Dashboard.cs', 'SettingsForm.cs', 'NotificationHistoryForm.cs', 'Tests.cs', 'Program.cs') | ForEach-Object { Join-Path $projectFolder $_ }
 $sourceFiles += $versionSource
 & $compilerPath /nologo /target:winexe /platform:x64 /optimize+ /utf8output /codepage:65001 "/out:$outputExe" "/win32manifest:$manifest" /reference:System.dll /reference:System.Core.dll /reference:System.Drawing.dll /reference:System.Windows.Forms.dll /reference:System.Web.Extensions.dll $sourceFiles
 if ($LASTEXITCODE -ne 0) { throw 'Falha ao compilar o BateriaHub.' }

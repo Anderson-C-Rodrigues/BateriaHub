@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.2.0 — 2026-12-03
+
+- Detecção automática de outros periféricos pelo catálogo e pelas propriedades de dispositivos do Windows.
+- Leitura de bateria genérica para aparelhos cujo driver disponibilize a porcentagem, incluindo Bluetooth compatível; conexão é confirmada separadamente.
+- Estado **Bateria não informada** para aparelhos detectados sem porcentagem, sem inventar valores ou carregamento.
+- Painel com quantidade variável de cartões e rolagem, histórico individual e resumo paginado na bandeja.
+- Nome, cor, ícone, limites de aviso e ícones separados para aparelhos descobertos; opção de ocultar e reexibir.
+- Identidade local estável por hash do container e preservação das preferências anteriores.
+- Instalações novas não mostram aparelhos G321/M900 inexistentes.
+- 93 verificações automatizadas; leitura USB do G321/M900 e descoberta de dois teclados conferidas no PC de desenvolvimento.
+
+Limites: a leitura genérica depende do driver e pode usar valores em cache. O fallback Bluetooth é uma propriedade opcional, sem contrato público garantido. Não há consulta GATT direta ou protocolo universal de receptores USB. A leitura genérica ainda precisa de validação em periféricos Bluetooth reais. Executável sem assinatura digital.
+
 ## 0.1.0 — 2026-12-03
 
 Primeira versão pública, em fase inicial de validação.

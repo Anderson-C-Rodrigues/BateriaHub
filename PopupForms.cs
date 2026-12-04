@@ -9,25 +9,36 @@ namespace BateriaHub
     {
         readonly TrayApplication owner;
         readonly System.Windows.Forms.Timer animation;
+        readonly Button previous, next;
+        int page;
         public TrayFlyout(TrayApplication owner)
         {
             this.owner = owner; Text = "BateriaHub · Resumo"; AccessibleName = Text;
             StartPosition = FormStartPosition.Manual;
             FormBorderStyle = FormBorderStyle.None; ShowInTaskbar = false; TopMost = true; BackColor = Theme.Background;
-            ClientSize = new Size(370, 335); DoubleBuffered = true;
-            Button panel = Theme.Button("Abrir painel", true, (s, e) => { Hide(); owner.OpenPanel(); }); panel.SetBounds(18, 280, 164, 37);
-            Button refresh = Theme.Button("Atualizar", false, (s, e) => owner.Refresh()); refresh.SetBounds(194, 280, 158, 37);
+            ClientSize = new Size(370, 378); DoubleBuffered = true;
+            Button panel = Theme.Button("Abrir painel", true, (s, e) => { Hide(); owner.OpenPanel(); }); panel.SetBounds(18, 323, 164, 37);
+            Button refresh = Theme.Button("Atualizar", false, (s, e) => owner.Refresh()); refresh.SetBounds(194, 323, 158, 37);
+            previous = Theme.Button("‹ Anterior", false, (s, e) => { page--; RefreshState(); }); previous.SetBounds(18, 275, 113, 32);
+            next = Theme.Button("Próximos ›", false, (s, e) => { page++; RefreshState(); }); next.SetBounds(239, 275, 113, 32);
             Button close = Theme.Button("×", false, (s, e) => Hide()); close.SetBounds(318, 15, 34, 30); close.AccessibleName = "Recolher resumo";
-            Controls.AddRange(new Control[] { panel, refresh, close });
+            Controls.AddRange(new Control[] { panel, refresh, close, previous, next });
             Deactivate += (s, e) => Hide();
             animation = new System.Windows.Forms.Timer { Interval = 50 }; animation.Tick += (s, e) => { if (Visible && owner.ShouldAnimate) Invalidate(); };
             VisibleChanged += (s, e) => { if (Visible) animation.Start(); else animation.Stop(); };
         }
         public void Open()
         {
+            RefreshState();
             Rectangle work = Screen.FromPoint(Cursor.Position).WorkingArea;
             Location = new Point(work.Right - Width - 12, work.Bottom - Height - 12);
             Theme.Open(this); Invalidate();
+        }
+        public void RefreshState()
+        {
+            int count = owner.Devices == null ? 0 : owner.Devices.Length;
+            page = Math.Max(0, Math.Min(page, Math.Max(0, (count - 1) / 2)));
+            previous.Enabled = page > 0; next.Enabled = (page + 1) * 2 < count; Invalidate();
         }
         protected override void OnPaint(PaintEventArgs e)
         {
@@ -37,17 +48,19 @@ namespace BateriaHub
             Theme.Text(g, owner.Paused ? "Avisos pausados · monitoramento ativo" : "Monitorando em segundo plano", 13, Theme.Muted, 19, 50);
             DeviceView[] devices = owner.Devices;
             if (devices == null) return;
-            for (int i = 0; i < devices.Length; i++)
+            if (devices.Length == 0) Theme.Text(g, "Conecte seus aparelhos e atualize.", 14, Theme.Muted, 24, 135);
+            for (int i = 0; i < Math.Min(2, devices.Length - page * 2); i++)
             {
-                DeviceView d = devices[i]; float y = 82 + i * 92;
+                DeviceView d = devices[page * 2 + i]; float y = 82 + i * 92;
                 Theme.Box(g, new RectangleF(17, y, 336, 81), Theme.Surface, Theme.Surface, 10);
                 Theme.Device(g, d, 27, y + 14, Theme.Accent(d));
                 Theme.Label(g, d.Name, 15, Theme.Ink, new RectangleF(72, y + 10, 190, 23), true);
-                Theme.Text(g, Theme.Status(d), 12.5f, d.Online ? Theme.Accent(d) : Theme.Muted, 72, y + 34);
-                Theme.Text(g, Theme.Level(d), 27, Theme.Ink, 279, y + 12, true);
+                Theme.Label(g, Theme.Status(d), 12, d.Online ? Theme.Accent(d) : Theme.Muted, new RectangleF(72, y + 34, 190, 23));
+                Theme.Text(g, Theme.Level(d), 25, Theme.Ink, 267, y + 12, true);
                 if (d.Charge == ChargeState.Charging) Theme.Bolt(g, 252, y + 17, Theme.Accent(d), 22);
                 Theme.BatteryBar(g, new RectangleF(73, y + 62, 259, 5), d, owner.Phase);
             }
+            Theme.Text(g, (page + 1) + " / " + Math.Max(1, (devices.Length + 1) / 2), 12, Theme.Muted, 159, 282);
             AccessibleName = "BateriaHub. " + owner.Summary;
         }
         protected override void Dispose(bool disposing) { if (disposing) animation.Dispose(); base.Dispose(disposing); }

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Drawing;
 using System.IO;
 using System.Linq;
@@ -14,13 +15,14 @@ namespace BateriaHub
         readonly string settingsPath;
         readonly EventWaitHandle openEvent, panelEvent, exitEvent, testEvent, settingsEvent;
         readonly NotifyIcon tray;
-        readonly NotifyIcon[] deviceTrays = new NotifyIcon[2];
-        readonly string[] deviceSignatures = new string[2];
+        readonly Dictionary<string, NotifyIcon> deviceTrays = new Dictionary<string, NotifyIcon>();
+        readonly Dictionary<string, string> deviceSignatures = new Dictionary<string, string>();
         readonly ContextMenuStrip menu;
         readonly System.Windows.Forms.Timer timer;
         readonly AlertPolicy alerts;
         readonly ToastQueue toasts = new ToastQueue();
-        readonly ToolStripMenuItem headsetItem, mouseItem, snoozeItem;
+        readonly ToolStripMenuItem devicesItem, snoozeItem;
+        string menuSignature = "";
         readonly TrayFlyout flyout;
         Dashboard panel;
         SettingsForm settingsForm;
@@ -29,6 +31,8 @@ namespace BateriaHub
         bool disposed;
         public Preferences Settings { get; private set; }
         public DeviceView[] Devices { get; private set; }
+        public DeviceView[] AllDevices { get; private set; }
+        public string DiscoveryHint { get { return !String.IsNullOrEmpty(monitor.DiscoveryError) ? monitor.DiscoveryError : !String.IsNullOrEmpty(monitor.ScanError) ? monitor.ScanError : "Detecção automática · Windows e receptores compatíveis"; } }
         public string ErrorHint = "";
         public bool Paused { get { return Settings.SnoozeUntilUtc > DateTime.UtcNow; } }
         public bool ShouldAnimate { get { return !Settings.ReduceMotion && Devices != null && Devices.Any(d => d.Online && d.Charge == ChargeState.Charging); } }
@@ -39,8 +43,8 @@ namespace BateriaHub
             this.monitor = monitor; openEvent = open; panelEvent = showPanel; exitEvent = exit; testEvent = test; settingsEvent = settings;
             settingsPath = Path.Combine(folder, "settings.json"); Settings = Preferences.Load(settingsPath); alerts = new AlertPolicy(Settings.AlertHistory); Settings.AlertHistory = alerts.Memory;
             menu = new ContextMenuStrip { BackColor = Theme.Surface, ForeColor = Theme.Ink, Font = new Font("Segoe UI", 10), ShowImageMargin = false };
-            headsetItem = new ToolStripMenuItem("Logitech G321") { Enabled = false }; mouseItem = new ToolStripMenuItem("DELUX M900 Pro") { Enabled = false };
-            menu.Items.Add(headsetItem); menu.Items.Add(mouseItem); menu.Items.Add(new ToolStripSeparator());
+            devicesItem = new ToolStripMenuItem("Dispositivos");
+            menu.Items.Add(devicesItem); menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add("Resumo das baterias", null, (s, e) => flyout.Open());
             menu.Items.Add("Abrir painel completo", null, (s, e) => OpenPanel());
             menu.Items.Add("Personalizar e configurar…", null, (s, e) => OpenSettings());
@@ -52,11 +56,6 @@ namespace BateriaHub
             tray = new NotifyIcon { Text = "BateriaHub · Iniciando", ContextMenuStrip = menu, Icon = Theme.Icon(Theme.Mint, null, false), Visible = true };
             flyout = new TrayFlyout(this);
             tray.MouseClick += (s, e) => { if (e.Button == MouseButtons.Left) { if (flyout.Visible) flyout.Hide(); else flyout.Open(); } };
-            for (int i = 0; i < deviceTrays.Length; i++)
-            {
-                deviceTrays[i] = new NotifyIcon { ContextMenuStrip = menu, Icon = Theme.Icon(Theme.Mint, null, false), Visible = false };
-                deviceTrays[i].MouseClick += (s, e) => { if (e.Button == MouseButtons.Left) { if (flyout.Visible) flyout.Hide(); else flyout.Open(); } };
-            }
             timer = new System.Windows.Forms.Timer { Interval = 1000 };
             timer.Tick += (s, e) => Tick(); Tick(); timer.Start();
             if (panelAtStart) OpenPanel();
@@ -64,17 +63,28 @@ namespace BateriaHub
         void Tick()
         {
             if (exitEvent.WaitOne(0)) { ExitThread(); return; }
-            Devices = monitor.Snapshot();
-            foreach (DeviceView device in Devices) { device.ModelName = device.Name; device.Style = Settings.StyleFor(device.Id); device.Name = device.Style.Name; }
+            AllDevices = monitor.Snapshot();
+            bool newStyles = false;
+            foreach (DeviceView device in AllDevices) { device.ModelName = device.Name; newStyles |= !Settings.Devices.ContainsKey(device.Id); device.Style = Settings.StyleFor(device); device.Name = device.Style.Name; }
+            Devices = AllDevices.Where(d => !d.Style.Hidden).ToArray();
+            if (newStyles) SaveSettings();
             if (openEvent.WaitOne(0)) flyout.Open();
             if (panelEvent.WaitOne(0)) OpenPanel();
             if (testEvent.WaitOne(0)) TestNotification();
             if (settingsEvent.WaitOne(0)) OpenSettings();
             if (!Paused) foreach (DeviceView d in Devices) foreach (BatteryAlert alert in alerts.Evaluate(d, Settings.Alerts && d.Style.LowAlerts, Settings.FullAlerts && d.Style.FullAlerts, d.Style.LowThreshold)) Notify(alert, Settings);
             if (alerts.Changed) { SaveSettings(); alerts.Changed = false; }
-            headsetItem.Text = Devices[0].Name + " · " + Theme.Level(Devices[0]) + " · " + Theme.Status(Devices[0]);
-            mouseItem.Text = Devices[1].Name + " · " + Theme.Level(Devices[1]) + " · " + Theme.Status(Devices[1]);
-            string tooltip = String.Join("\n", Devices.Select(d => Short(d.Name, 12) + " " + Theme.Level(d) + (d.Charge == ChargeState.Charging ? " · carga" : !d.Online ? " · off" : ""))); tray.Text = Short(tooltip, 63);
+            string catalogKey = String.Join("|", Devices.Select(d => d.Id));
+            if (catalogKey != menuSignature || devicesItem.DropDownItems.Count == 0)
+            {
+                foreach (ToolStripItem item in devicesItem.DropDownItems.Cast<ToolStripItem>().ToArray()) item.Dispose();
+                devicesItem.DropDownItems.Clear();
+                foreach (DeviceView device in Devices) devicesItem.DropDownItems.Add(new ToolStripMenuItem { Enabled = false });
+                menuSignature = catalogKey;
+            }
+            devicesItem.Text = "Dispositivos · " + Devices.Length;
+            for (int i = 0; i < Devices.Length; i++) devicesItem.DropDownItems[i].Text = Devices[i].Name + " · " + Theme.Level(Devices[i]) + " · " + Theme.Status(Devices[i]);
+            string tooltip = Devices.Length == 0 ? "BateriaHub · Procurando dispositivos" : String.Join("\n", Devices.Select(d => Short(d.Name, 12) + " " + Theme.Level(d) + (d.Charge == ChargeState.Charging ? " · carga" : !d.Online ? " · off" : ""))); tray.Text = Short(tooltip, 63);
             int[] levels = Devices.Where(d => d.Online && d.Level.HasValue).Select(d => d.Level.Value).ToArray(); int? minimum = levels.Length == 0 ? (int?)null : levels.Min();
             bool charging = Devices.Any(d => d.Online && d.Charge == ChargeState.Charging);
             DeviceView chosen = Devices.Where(d => d.Online && d.Level.HasValue).OrderBy(d => d.Level).FirstOrDefault() ?? Devices.FirstOrDefault(d => d.Online);
@@ -84,17 +94,29 @@ namespace BateriaHub
             {
                 Icon old = tray.Icon; tray.Icon = Theme.Icon(trayColor, minimum, charging); old.Dispose(); iconSignature = signature;
             }
-            tray.Visible = !Settings.SeparateTrayIcons;
-            for (int i = 0; i < deviceTrays.Length; i++)
+            tray.Visible = !Settings.SeparateTrayIcons || Devices.Length == 0;
+            foreach (string id in deviceTrays.Keys.Where(id => !Devices.Any(d => d.Id == id)).ToArray())
             {
-                DeviceView d = Devices[i]; deviceTrays[i].Text = Short(d.Name + " · " + Theme.Level(d) + " · " + Theme.Status(d), 63);
+                NotifyIcon removed = deviceTrays[id]; removed.Visible = false; Icon old = removed.Icon; removed.Dispose(); old.Dispose(); deviceTrays.Remove(id); deviceSignatures.Remove(id);
+            }
+            foreach (DeviceView d in Devices)
+            {
+                NotifyIcon deviceTray;
+                if (!deviceTrays.TryGetValue(d.Id, out deviceTray))
+                {
+                    deviceTray = new NotifyIcon { ContextMenuStrip = menu, Icon = Theme.Icon(Theme.Mint, null, false) };
+                    deviceTray.MouseClick += (s, e) => { if (e.Button == MouseButtons.Left) { if (flyout.Visible) flyout.Hide(); else flyout.Open(); } };
+                    deviceTrays[d.Id] = deviceTray;
+                }
+                deviceTray.Text = Short(d.Name + " · " + Theme.Level(d) + " · " + Theme.Status(d), 63);
                 string key = d.Style.ColorHex + d.Style.IconKey + d.Style.IconFile + d.Level + d.Charge + d.Online;
-                if (key != deviceSignatures[i]) { Icon old = deviceTrays[i].Icon; deviceTrays[i].Icon = Theme.DeviceIcon(d); old.Dispose(); deviceSignatures[i] = key; }
-                deviceTrays[i].Visible = Settings.SeparateTrayIcons;
+                string prior;
+                if (!deviceSignatures.TryGetValue(d.Id, out prior) || key != prior) { Icon old = deviceTray.Icon; deviceTray.Icon = Theme.DeviceIcon(d); old.Dispose(); deviceSignatures[d.Id] = key; }
+                deviceTray.Visible = Settings.SeparateTrayIcons;
             }
             snoozeItem.Text = Paused ? "Retomar avisos · pausados até " + Settings.SnoozeUntilUtc.ToLocalTime().ToString("HH:mm") : "Pausar avisos por 1 hora";
             snoozeItem.Checked = Paused;
-            if (flyout.Visible) flyout.Invalidate();
+            if (flyout.Visible) flyout.RefreshState();
             if (panel != null && panel.Visible) panel.RefreshState();
         }
         public void OpenPanel()
@@ -137,7 +159,7 @@ namespace BateriaHub
             if (startup != oldStartup && !SetStartup(startup)) return false;
             try { draft.Save(settingsPath); }
             catch (Exception ex) { if (startup != oldStartup) SetStartup(oldStartup); ErrorHint = "Não foi possível salvar as escolhas: " + ex.Message; return false; }
-            Settings = draft; ErrorHint = ""; iconSignature = ""; for (int i = 0; i < deviceSignatures.Length; i++) deviceSignatures[i] = ""; Tick(); return true;
+            Settings = draft; ErrorHint = ""; iconSignature = ""; deviceSignatures.Clear(); Tick(); return true;
         }
         public void SaveSettings()
         {
@@ -161,7 +183,7 @@ namespace BateriaHub
                 disposed = true; timer.Stop(); timer.Dispose(); SaveSettings(); toasts.Dispose(); flyout.Dispose(); if (panel != null) panel.Dispose();
                 if (settingsForm != null && !settingsForm.IsDisposed) settingsForm.Dispose();
                 if (notificationHistory != null && !notificationHistory.IsDisposed) notificationHistory.Dispose();
-                foreach (NotifyIcon deviceTray in deviceTrays) { deviceTray.Visible = false; Icon icon = deviceTray.Icon; deviceTray.Dispose(); icon.Dispose(); }
+                foreach (NotifyIcon deviceTray in deviceTrays.Values) { deviceTray.Visible = false; Icon icon = deviceTray.Icon; deviceTray.Dispose(); icon.Dispose(); }
                 tray.Visible = false; Icon old = tray.Icon; tray.Dispose(); old.Dispose(); menu.Dispose(); IconAssets.Clear();
             }
             base.Dispose(disposing);

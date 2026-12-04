@@ -14,11 +14,11 @@ namespace BateriaHub
     {
         public string Name, ColorHex, IconKey, IconFile;
         public int LowThreshold = 20;
-        public bool LowAlerts = true, FullAlerts = true;
+        public bool LowAlerts = true, FullAlerts = true, Hidden;
         public static readonly string[] Icons = { "headset", "mouse", "keyboard", "gamepad", "speaker", "phone", "battery", "star" };
         public static DeviceStyle Default(string id)
         {
-            return new DeviceStyle { Name = id == "g321" ? "Logitech G321" : "DELUX M900 Pro", ColorHex = id == "g321" ? "#70E6B8" : "#86B9FF", IconKey = id == "g321" ? "headset" : "mouse", IconFile = "" };
+            return new DeviceStyle { Name = id == "g321" ? "Logitech G321" : id == "m900" ? "DELUX M900 Pro" : "Dispositivo", ColorHex = id == "g321" ? "#70E6B8" : "#86B9FF", IconKey = id == "g321" ? "headset" : id == "m900" ? "mouse" : "battery", IconFile = "" };
         }
         public void Normalize(string id)
         {

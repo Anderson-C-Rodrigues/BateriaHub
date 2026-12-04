@@ -54,6 +54,7 @@ namespace BateriaHub
         public static string Level(DeviceView d) { return d.Level.HasValue ? d.Level.Value + "%" : "—"; }
         public static string Status(DeviceView d)
         {
+            if (!String.IsNullOrEmpty(d.Status)) return d.Status;
             if (!d.Online) return d.Receiver ? "Em repouso ou desligado" : "Sem receptor USB";
             if (d.Charge == ChargeState.Full) return "Carga completa";
             if (d.Charge == ChargeState.Charging) return d.ChargingEstimated ? "Carregando · estimado" : "Carregando";
@@ -66,7 +67,7 @@ namespace BateriaHub
         }
         public static void Device(Graphics g, string id, float x, float y, Color color)
         {
-            Device(g, id == "g321" ? DeviceStyle.Default("g321") : DeviceStyle.Default("m900"), x, y, color);
+            Device(g, DeviceStyle.Default(id), x, y, color);
         }
         public static void Device(Graphics g, DeviceView view, float x, float y, Color color)
         {

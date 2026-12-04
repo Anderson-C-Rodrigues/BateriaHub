@@ -25,7 +25,7 @@ namespace BateriaHub
                 using (BatteryMonitor monitor = new BatteryMonitor(folder, false))
                 {
                     Thread.Sleep(12000);
-                    string json = new JavaScriptSerializer().Serialize(new { checkedAt = DateTime.UtcNow.ToString("o"), devices = monitor.Snapshot(), interfaces = monitor.Interfaces.ToArray(), error = monitor.ScanError });
+                    string json = new JavaScriptSerializer().Serialize(new { checkedAt = DateTime.UtcNow.ToString("o"), devices = monitor.Snapshot(), interfaces = monitor.Interfaces.ToArray(), error = monitor.ScanError, discoveryError = monitor.DiscoveryError });
                     File.WriteAllText(output, json);
                 }
                 return 0;

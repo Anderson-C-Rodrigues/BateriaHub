@@ -13,6 +13,36 @@ namespace BateriaHub
             try
             {
                 Action<bool, string> check = (ok, name) => { if (!ok) throw new Exception(name); results.Add("PASS " + name); };
+                check(DeviceDiscovery.Percentage((byte)0) == 0 && DeviceDiscovery.Percentage((uint)100) == 100, "Windows: aceita porcentagens reais inclusive zero e cem");
+                check(DeviceDiscovery.Percentage(101) == null && DeviceDiscovery.Percentage((byte)255) == null && DeviceDiscovery.Percentage(-1) == null, "Windows: descarta sentinelas e porcentagens invalidas");
+                check(DeviceDiscovery.Percentage(null) == null && DeviceDiscovery.Percentage("") == null && DeviceDiscovery.Percentage("50") == null && DeviceDiscovery.Percentage(false) == null, "Windows: propriedade ausente ou texto nunca vira bateria zero");
+                check(DeviceDiscovery.Charging((byte)1) == ChargeState.Charging && DeviceDiscovery.Charging((byte)0) == ChargeState.OnBattery && DeviceDiscovery.Charging((byte)2) == ChargeState.Unknown && DeviceDiscovery.Charging(null) == ChargeState.Unknown, "Windows: carga desconhecida nao e confundida com carregamento");
+                string genericId = DeviceDiscovery.StableId("{AABBCCDD-1122-3344-5566-778899AABBCC}");
+                check(genericId == DeviceDiscovery.StableId("{aabbccdd-1122-3344-5566-778899aabbcc}") && genericId != DeviceDiscovery.StableId("outro-aparelho") && !genericId.Contains("aabbccdd"), "Identidade estavel separa aparelhos sem salvar identificador bruto");
+                check(DeviceDiscovery.Container("00000000-0000-0000-ffff-ffffffffffff") == null && DeviceDiscovery.Container("invalido") == null, "Catalogo exclui container do proprio computador e identidades invalidas");
+                check(DeviceDiscovery.Known("HID\\VID_046D&PID_0B39&MI_03") == "g321" && DeviceDiscovery.Known("USB\\VID_1D57&PID_FA65") == "m900" && DeviceDiscovery.Known("USB\\VID_1D57&PID_9999") == null, "Catalogo reconhece integracoes exatas sem capturar outro receptor da marca");
+                check(!DeviceDiscovery.Relevant("Computer.Desktop", false, 70) && !DeviceDiscovery.Relevant("Display.Monitor Audio", false, null) && DeviceDiscovery.Relevant("Input.Keyboard", false, null) && DeviceDiscovery.Relevant("Audio.Headphone", true, 40), "Descoberta filtra computador, monitores e inclui perifericos");
+                DeviceData generic = new DeviceData(genericId, "Teclado Bluetooth");
+                WindowsDevice reading = new WindowsDevice { Connected = true, Level = 64, Transport = "Bluetooth", Source = "Windows", IconKey = "keyboard" };
+                generic.ApplyWindows(reading);
+                check(generic.View().Online && generic.View().Level == 64 && generic.View().Transport == "Bluetooth", "Dispositivo de outra marca apresenta a leitura do Windows");
+                reading.Connected = false; reading.Level = 100; generic.ApplyWindows(reading);
+                check(!generic.View().Online && generic.View().Level == null && generic.View().LastLevel == 64 && new AlertPolicy(null).Evaluate(generic.View(), true, true).Count == 0, "Bluetooth desconectado nao apresenta cache como leitura atual nem avisa cem");
+                reading.Connected = null; generic.ApplyWindows(reading);
+                check(!generic.View().Online && generic.View().Level == null, "Descobrir um dispositivo nao confirma sua conexao");
+                reading.Connected = true; reading.Level = null; reading.Charge = ChargeState.Unknown; generic.ApplyWindows(reading);
+                check(generic.View().Online && generic.View().Level == null && generic.View().Status == "Bateria não informada" && new AlertPolicy(null).Evaluate(generic.View(), true, true).Count == 0, "Aparelho detectado sem bateria disponivel nao gera valor ou alerta ficticio");
+                reading.Level = 13; reading.Charge = ChargeState.Charging; generic.ApplyWindows(reading);
+                check(generic.View().ExternalPower && new AlertPolicy(null).Evaluate(generic.View(), true, true).Count == 0, "Carregamento informado pelo Windows suprime aviso de bateria baixa");
+                generic.LastSeen = DateTime.UtcNow.AddSeconds(-90);
+                check(!generic.View().Online && generic.View().Level == null, "Leitura do Windows expira quando a descoberta para de atualizar");
+                Preferences genericPreferences = new Preferences();
+                DeviceView genericView = generic.View(); DeviceStyle genericStyle = genericPreferences.StyleFor(genericView);
+                check(genericStyle.Name == "Teclado Bluetooth" && genericStyle.IconKey == "keyboard", "Personalizacao usa nome e tipo do aparelho descoberto");
+                genericStyle.Name = "Meu teclado"; genericStyle.Hidden = true; genericStyle.LowThreshold = 30;
+                Preferences genericCopy = genericPreferences.Copy();
+                check(genericCopy.StyleFor(genericId).Name == "Meu teclado" && genericCopy.StyleFor(genericId).Hidden && genericCopy.StyleFor(genericId).LowThreshold == 30, "Aparelho dinamico preserva nome, ocultacao e limites ao copiar preferencias");
+                check(DeviceStyle.Default("aparelho-novo").Name == "Dispositivo" && DeviceStyle.Default("aparelho-novo").IconKey == "battery", "Aparelho desconhecido nunca recebe nome ou icone do M900");
                 byte[] g = new byte[61]; g[0] = 0x27; g[1] = 0x2B; g[3] = 0x0B; g[14] = 77;
                 check(Protocol.Headset(g) == 77, "G321: percentual do pacote correto");
                 g[14] = 0; check(Protocol.Headset(g) == 0, "G321: zero e uma leitura valida");

@@ -22,8 +22,10 @@ namespace BateriaHub
     }
     internal sealed class SettingsForm : Form
     {
+        sealed class DeviceChoice { public string Id, Name; public override string ToString() { return Name; } }
         readonly TrayApplication owner;
         readonly Preferences draft;
+        readonly DeviceView[] available;
         readonly ComboBox devicePicker, iconPicker;
         readonly TextBox name, hex;
         readonly Label imageNote;
@@ -35,7 +37,7 @@ namespace BateriaHub
         static readonly string[] IconLabels = { "Fone", "Mouse", "Teclado", "Controle", "Caixa de som", "Celular", "Bateria", "Estrela" };
         public SettingsForm(TrayApplication owner, string initialDevice = null)
         {
-            this.owner = owner; draft = owner.Settings.Copy();
+            this.owner = owner; draft = owner.Settings.Copy(); available = owner.AllDevices ?? new DeviceView[0];
             Text = "BateriaHub · Personalizar"; BackColor = Theme.Background; ForeColor = Theme.Ink; Font = new Font("Segoe UI", 10);
             FormBorderStyle = FormBorderStyle.FixedDialog; MaximizeBox = false; MinimizeBox = false; StartPosition = FormStartPosition.CenterScreen;
             ClientSize = new Size(760, 583); AutoScaleMode = AutoScaleMode.None; Icon = Theme.Icon(Theme.Mint, null, false);
@@ -52,7 +54,8 @@ namespace BateriaHub
             preview = new StylePreview { Location = new Point(22, 51), Size = new Size(258, 218) }; appearance.Controls.Add(preview);
             LabelAt(appearance, "Veja antes de salvar", 22, 22, 250);
             LabelAt(appearance, "Dispositivo", 312, 18, 350);
-            devicePicker = Combo(appearance, 312, 43, 371); devicePicker.Items.AddRange(new object[] { "Logitech G321", "DELUX M900 Pro" });
+            devicePicker = Combo(appearance, 312, 43, 371);
+            foreach (DeviceView device in available) devicePicker.Items.Add(new DeviceChoice { Id = device.Id, Name = device.ModelName ?? device.Name });
             devicePicker.AccessibleName = "Dispositivo para personalizar";
             LabelAt(appearance, "Nome no app", 312, 83, 350);
             name = Input(appearance, 312, 108, 371); name.MaxLength = 32;
@@ -70,13 +73,15 @@ namespace BateriaHub
             iconPicker.AccessibleName = "Ícone do dispositivo";
             Button import = Theme.Button("Usar imagem…", false, (s, e) => ImportImage()); import.SetBounds(527, 286, 156, 33); appearance.Controls.Add(import);
             imageNote = LabelAt(appearance, "", 312, 328, 371); imageNote.Font = new Font("Segoe UI", 9);
-            Button reset = Theme.Button("Restaurar aparência", false, (s, e) => ResetAppearance()); reset.SetBounds(22, 291, 258, 35); appearance.Controls.Add(reset);
+            CheckBox hidden = Check(appearance, "Ocultar este dispositivo", 22, 280, false);
+            hidden.CheckedChanged += (s, e) => { if (!loading) Current.Hidden = hidden.Checked; };
+            Button reset = Theme.Button("Restaurar aparência", false, (s, e) => ResetAppearance()); reset.SetBounds(22, 312, 258, 32); appearance.Controls.Add(reset);
             Label hint = LabelAt(appearance, "PNG, JPG ou ICO de até 5 MB. A imagem é copiada para o app e continua disponível se você mover o arquivo original.", 22, 348, 655); hint.Size = new Size(660, 49); hint.Font = new Font("Segoe UI", 9);
             Label contrast = LabelAt(appearance, "Tons muito escuros recebem ajuste de contraste na exibição.", 22, 412, 655); contrast.Font = new Font("Segoe UI", 9);
             name.TextChanged += (s, e) => { if (!loading) { Current.Name = name.Text; UpdatePreview(); } };
             hex.TextChanged += (s, e) => { if (!loading) { if (DeviceStyle.ValidColor(hex.Text)) Current.ColorHex = hex.Text; hex.ForeColor = DeviceStyle.ValidColor(hex.Text) ? Theme.Ink : Theme.Amber; UpdatePreview(); } };
             iconPicker.SelectedIndexChanged += (s, e) => { if (!loading && iconPicker.SelectedIndex >= 0) { Current.IconKey = DeviceStyle.Icons[iconPicker.SelectedIndex]; Current.IconFile = ""; UpdatePreview(); } };
-            devicePicker.SelectedIndexChanged += (s, e) => { selected = devicePicker.SelectedIndex == 0 ? "g321" : "m900"; LoadDevice(); };
+            devicePicker.SelectedIndexChanged += (s, e) => { if (devicePicker.SelectedItem == null) return; selected = ((DeviceChoice)devicePicker.SelectedItem).Id; LoadDevice(); loading = true; hidden.Checked = Current.Hidden; loading = false; };
             BuildAlerts(alerts);
             BuildPlacement(placement);
             CheckBox separate = Check(app, "Um ícone de bandeja para cada dispositivo", 24, 30, draft.SeparateTrayIcons); separate.CheckedChanged += (s, e) => draft.SeparateTrayIcons = separate.Checked;
@@ -92,7 +97,8 @@ namespace BateriaHub
             LabelAt(this, "As alterações de aparência só entram ao salvar.", 20, 540, 430);
             Button cancel = Theme.Button("Cancelar", false, (s, e) => { DialogResult = DialogResult.Cancel; Close(); }); cancel.SetBounds(480, 533, 120, 36);
             Button save = Theme.Button("Salvar", true, (s, e) => Save()); save.SetBounds(614, 533, 128, 36); Controls.AddRange(new Control[] { cancel, save }); AcceptButton = save; CancelButton = cancel;
-            devicePicker.SelectedIndex = initialDevice == "m900" ? 1 : 0;
+            if (available.Length > 0) devicePicker.SelectedIndex = Math.Max(0, Array.FindIndex(available, d => d.Id == initialDevice));
+            else { appearance.Enabled = false; LabelAt(appearance, "Conecte um aparelho e reabra as configurações.", 22, 18, 670); hex.Text = "#86B9FF"; }
         }
         Action snoozeUpdater;
         void snoozeText() { if (snoozeUpdater != null) snoozeUpdater(); }
@@ -139,21 +145,25 @@ namespace BateriaHub
         void ResetAppearance()
         {
             DeviceStyle defaults = DeviceStyle.Default(selected), current = Current;
+            DeviceView device = available.FirstOrDefault(d => d.Id == selected);
+            if (device != null) { defaults.Name = device.ModelName ?? device.Name; defaults.IconKey = device.IconKey ?? defaults.IconKey; }
             current.Name = defaults.Name; current.ColorHex = defaults.ColorHex; current.IconKey = defaults.IconKey; current.IconFile = ""; LoadDevice();
         }
         void BuildAlerts(Control page)
         {
-            LabelAt(page, "Escolha o limite de cada dispositivo", 24, 22, 650);
-            int row = 77;
-            foreach (string id in new[] { "g321", "m900" })
-            {
-                DeviceStyle style = draft.StyleFor(id);
-                LabelAt(page, DeviceStyle.Default(id).Name, 24, row + 3, 210).ForeColor = Theme.Ink;
-                CheckBox low = Check(page, "Bateria baixa", 245, row, style.LowAlerts); low.CheckedChanged += (s, e) => style.LowAlerts = low.Checked;
-                NumericUpDown threshold = new NumericUpDown { Minimum = 5, Maximum = 50, Value = style.LowThreshold, Increment = 5, Location = new Point(380, row - 2), Size = new Size(66, 28), BackColor = Theme.Surface, ForeColor = Theme.Ink }; threshold.ValueChanged += (s, e) => style.LowThreshold = (int)threshold.Value; page.Controls.Add(threshold); LabelAt(page, "%", 452, row + 1, 25);
-                CheckBox full = Check(page, "Avisar em 100%", 506, row, style.FullAlerts); full.CheckedChanged += (s, e) => style.FullAlerts = full.Checked;
-                row += 65;
-            }
+            LabelAt(page, "Escolha o dispositivo e os avisos", 24, 22, 650);
+            ComboBox picker = Combo(page, 24, 56, 650); picker.AccessibleName = "Dispositivo dos avisos";
+            foreach (DeviceView device in available) picker.Items.Add(new DeviceChoice { Id = device.Id, Name = device.ModelName ?? device.Name });
+            CheckBox low = Check(page, "Bateria baixa", 24, 113, true);
+            NumericUpDown threshold = new NumericUpDown { Minimum = 5, Maximum = 50, Value = 20, Increment = 5, Location = new Point(210, 110), Size = new Size(66, 28), BackColor = Theme.Surface, ForeColor = Theme.Ink }; page.Controls.Add(threshold); LabelAt(page, "%", 284, 113, 25);
+            CheckBox full = Check(page, "Avisar em 100%", 365, 113, true);
+            DeviceStyle current = null; bool updating = false;
+            picker.SelectedIndexChanged += (s, e) => { current = draft.StyleFor(((DeviceChoice)picker.SelectedItem).Id); updating = true; low.Checked = current.LowAlerts; full.Checked = current.FullAlerts; threshold.Value = current.LowThreshold; updating = false; };
+            low.CheckedChanged += (s, e) => { if (!updating && current != null) current.LowAlerts = low.Checked; };
+            full.CheckedChanged += (s, e) => { if (!updating && current != null) current.FullAlerts = full.Checked; };
+            threshold.ValueChanged += (s, e) => { if (!updating && current != null) current.LowThreshold = (int)threshold.Value; };
+            if (available.Length > 0) picker.SelectedIndex = 0;
+            else { low.Enabled = full.Enabled = threshold.Enabled = false; }
             Label note = LabelAt(page, "Os controles gerais de avisos ficam no painel. Um aviso de bateria baixa só rearma após subir 5 pontos acima do limite escolhido.", 24, 205, 655); note.Size = new Size(655, 48); note.Font = new Font("Segoe UI", 9);
             CheckBox sound = Check(page, "Reproduzir som ao notificar", 24, 274, draft.NotificationSound); sound.CheckedChanged += (s, e) => draft.NotificationSound = sound.Checked;
             LabelAt(page, "Duração do aviso na tela", 24, 322, 230);
