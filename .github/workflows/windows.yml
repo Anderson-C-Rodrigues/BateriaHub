@@ -1,0 +1,80 @@
+name: Windows build and release
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publicar uma nova pre-release da versao em VERSION
+        required: true
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build, test and package
+    runs-on: windows-latest
+    timeout-minutes: 15
+    outputs:
+      version: ${{ steps.package.outputs.version }}
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build, run tests and create clean package
+        id: package
+        shell: pwsh
+        run: |
+          $result = .\scripts\package-release.ps1
+          Add-Content -LiteralPath $env:GITHUB_OUTPUT -Value "version=$($result.Version)"
+          Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Value "BateriaHub v$($result.Version): $($result.TestCount) verificacoes aprovadas. O teste USB depende de hardware real."
+      - name: Upload package and checksums
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: bateriahub-windows-x64
+          path: artifacts/releases/v${{ steps.package.outputs.version }}/*
+          if-no-files-found: error
+          retention-days: 14
+
+  release:
+    name: Publish pre-release
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.publish)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - name: Download verified package
+        uses: actions/download-artifact@70fc10c6e5e1ce46ad2ea6f2b72d43f7d47b13c3 # v8.0.0
+        with:
+          name: bateriahub-windows-x64
+          path: release-assets
+      - name: Create versioned release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          set -euo pipefail
+          tag="v$VERSION"
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "A release $tag ja existe; ela nao sera sobrescrita."
+            exit 1
+          fi
+          gh release create "$tag" \
+            "release-assets/BateriaHub-v$VERSION-windows-x64.zip" \
+            release-assets/SHA256SUMS.txt \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" \
+            --title "BateriaHub $tag" \
+            --notes-file release-assets/RELEASE_NOTES.md \
+            --prerelease

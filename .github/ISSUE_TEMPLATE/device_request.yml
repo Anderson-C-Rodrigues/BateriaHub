@@ -1,0 +1,21 @@
+name: Sugerir dispositivo
+description: Solicitar suporte a outro modelo, sem prometer compatibilidade antes dos testes.
+body:
+  - type: input
+    id: model
+    attributes:
+      label: Marca e modelo exatos
+    validations:
+      required: true
+  - type: input
+    id: connection
+    attributes:
+      label: Conexão e receptor
+      placeholder: USB 2,4 GHz, Bluetooth ou cabo; VID/PID quando conhecido
+    validations:
+      required: true
+  - type: textarea
+    id: protocol
+    attributes:
+      label: Referência de protocolo ou projeto que já leia a bateria
+      description: Inclua links e informe se você pode testar no aparelho real. Não publique números de série.

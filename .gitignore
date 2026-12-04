@@ -1,0 +1,26 @@
+# Dados locais de quem usa o aplicativo
+/data/
+/diagnostico.json
+/test-results.txt
+/test-state-*/
+
+# Compilações, pacotes e cópias locais
+/artifacts/
+/releases/
+/*.exe
+/*.exe.config
+/*.pdb
+/*.zip
+/*.tmp
+*.user
+.vs/
+.vscode/
+Thumbs.db
+Desktop.ini
+
+# Credenciais e configurações privadas
+.env
+.env.*
+*.pfx
+*.p12
+*.pem

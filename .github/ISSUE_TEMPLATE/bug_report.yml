@@ -1,0 +1,38 @@
+name: Relatar problema
+description: Bateria, conexão, avisos ou interface com comportamento inesperado.
+labels: []
+body:
+  - type: markdown
+    attributes:
+      value: Antes de anexar arquivos, remova dados pessoais e números de série. A v0.1.0 oferece suporte apenas aos dispositivos e receptores descritos no README.
+  - type: input
+    id: version
+    attributes:
+      label: Versão do BateriaHub
+      placeholder: 0.1.0
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: Dispositivo e conexão
+      placeholder: Logitech G321 por LIGHTSPEED ou DELUX M900 Pro pelo receptor USB
+    validations:
+      required: true
+  - type: input
+    id: windows
+    attributes:
+      label: Versão do Windows
+  - type: textarea
+    id: actual
+    attributes:
+      label: O que aconteceu?
+      description: Inclua o estado do aparelho, o que o app mostrou e, se disponível, a leitura do software do fabricante.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Como reproduzir
+    validations:
+      required: true
