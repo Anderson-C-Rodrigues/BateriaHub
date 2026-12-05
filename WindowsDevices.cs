@@ -17,6 +17,8 @@ namespace BateriaHub
         public bool? Connected;
         public int? Level;
         public ChargeState Charge;
+        public DateTime ObservedAt;
+        public int Priority;
     }
 
     internal static class DeviceDiscovery
@@ -109,7 +111,7 @@ namespace BateriaHub
                     try { ReadShell(found); } catch (Exception) { errors.Add("O catálogo de dispositivos do Windows está indisponível."); }
                     lock (gate)
                     {
-                        if (!stopped) { devices = found.Values.ToArray(); Revision++; Error = String.Join(" ", errors); }
+                        if (!stopped) { foreach (WindowsDevice record in found.Values) record.ObservedAt = DateTime.UtcNow; devices = found.Values.ToArray(); Revision++; Error = String.Join(" ", errors); }
                     }
                     if (stopped) break;
                     wake.WaitOne(30000);
@@ -177,7 +179,7 @@ namespace BateriaHub
 
     internal static class WindowsPnp
     {
-        [StructLayout(LayoutKind.Sequential)] struct DeviceInfo { public int Size; public Guid ClassGuid; public uint DevInst; public IntPtr Reserved; }
+        [StructLayout(LayoutKind.Sequential)] internal struct DeviceInfo { public int Size; public Guid ClassGuid; public uint DevInst; public IntPtr Reserved; }
         [StructLayout(LayoutKind.Sequential)] struct PropertyKey
         {
             public Guid Format; public uint Id;
@@ -195,6 +197,8 @@ namespace BateriaHub
         // Optional Bluetooth driver property used by Windows Settings. It is not a
         // documented public contract; missing/changed properties yield no reading.
         static readonly PropertyKey BluetoothBatteryKey = new PropertyKey("104EA319-6EE2-4701-BD47-8DDBF425BBE5", 2);
+        internal static string ContainerFor(IntPtr set, ref DeviceInfo info) { return DeviceDiscovery.Container(Get(set, ref info, ContainerKey) as string); }
+        internal static string NameFor(IntPtr set, ref DeviceInfo info) { return Get(set, ref info, NameKey) as string ?? Get(set, ref info, DescriptionKey) as string ?? "Dispositivo Bluetooth"; }
         static object Get(IntPtr set, ref DeviceInfo data, PropertyKey key)
         {
             uint type, required;

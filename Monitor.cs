@@ -92,7 +92,16 @@ namespace BateriaHub
         {
             SystemDevice = true; Receiver = true; ConnectionConfirmed = record.Connected == true;
             Transport = record.Transport; Source = record.Source; IconKey = record.IconKey;
-            if (ConnectionConfirmed) Receive(record.Level, record.Charge, false);
+            if (ConnectionConfirmed)
+            {
+                DateTime observed = record.ObservedAt == DateTime.MinValue ? DateTime.UtcNow : record.ObservedAt;
+                if (record.ObservedAt == DateTime.MinValue || observed > LastSeen)
+                {
+                    int priorCount = History.Count;
+                    Receive(record.Level, record.Charge, false); LastSeen = observed;
+                    if (record.Level.HasValue) { LastLevelAt = observed; if (History.Count > priorCount) History[History.Count - 1].At = observed; }
+                }
+            }
             else { Level = null; Charge = ChargeState.Unknown; }
         }
         public void Receive(int? level, bool power)
@@ -142,7 +151,7 @@ namespace BateriaHub
             int? level = online ? Level : null;
             ChargeState state = !online ? ChargeState.Unknown : level == 100 ? ChargeState.Full : Charge;
             string status = !Receiver ? "Desconectado" : !ConnectionConfirmed ? "Conexão não confirmada" : !online ? "Aguardando atualização" : !level.HasValue ? "Bateria não informada" : state == ChargeState.Charging ? "Carregando" : state == ChargeState.Full ? "Carga completa" : "Conectado";
-            string detail = !online ? "A leitura anterior não é apresentada como bateria atual. Conecte ou acorde o dispositivo e atualize." : !level.HasValue ? "Dispositivo detectado. O Windows não forneceu uma porcentagem de bateria; alguns receptores USB precisam de integração própria." : "Bateria disponibilizada pelo Windows. O valor pode ser armazenado em cache pelo driver; o carregamento só aparece quando informado pelo sistema.";
+            string detail = !online ? "A leitura anterior não é apresentada como bateria atual. Conecte ou acorde o dispositivo e atualize." : !level.HasValue ? "Dispositivo detectado sem porcentagem disponível. Abra Compatibilidade e diagnóstico para conferir os leitores." : "Leitura: " + Source + ". Alguns receptores e drivers podem manter valores em cache; o carregamento só aparece quando informado pelo dispositivo.";
             return new DeviceView { Id = Id, Name = Name, Transport = Transport, Source = Source, IconKey = IconKey, Receiver = Receiver, Online = online, Level = level, LastLevel = LastLevel, LastSeen = LastSeen, LastLevelAt = LastLevelAt, Charge = state, ExternalPower = online && Charge == ChargeState.Charging, Status = status, Detail = detail, Error = Error, History = new List<HistoryPoint>(History) };
         }
     }
@@ -154,7 +163,9 @@ namespace BateriaHub
         readonly Dictionary<string, DeviceData> discovered = new Dictionary<string, DeviceData>();
         Dictionary<string, List<HistoryPoint>> savedHistory = new Dictionary<string, List<HistoryPoint>>();
         readonly WindowsDeviceSource windows = new WindowsDeviceSource();
-        int windowsRevision;
+        readonly PollingDeviceSource hid = new PollingDeviceSource("Bateria HID / Redragon", HidBatteryReader.ReadAll);
+        readonly PollingDeviceSource bluetooth = new PollingDeviceSource("Bateria Bluetooth LE", BluetoothBatteryReader.ReadAll);
+        int windowsRevision, hidRevision, bluetoothRevision;
         bool windowsHeadset, windowsMouse;
         public string DiscoveryError = "";
         readonly Dictionary<string, HidConnection> connections = new Dictionary<string, HidConnection>();
@@ -214,15 +225,19 @@ namespace BateriaHub
         {
             lock (gate) return new[] { headset, mouse }.Where(d => d.Receiver || d.LastLevel.HasValue).Concat(discovered.Values.OrderBy(d => d.Name).ThenBy(d => d.Id)).Select(d => d.View()).ToArray();
         }
-        public void Refresh() { refresh = true; wake.Set(); windows.Refresh(); }
+        public void Refresh() { refresh = true; wake.Set(); windows.Refresh(); hid.Refresh(); bluetooth.Refresh(); }
         void UpdateWindows()
         {
-            int revision; string error;
-            WindowsDevice[] found = windows.Snapshot(out revision, out error);
-            if (revision == windowsRevision) return;
+            int revision, nextHid, nextBluetooth; string error, hidError, bluetoothError;
+            WindowsDevice[] system = windows.Snapshot(out revision, out error);
+            WindowsDevice[] hidDevices = hid.Snapshot(out nextHid, out hidError);
+            WindowsDevice[] bluetoothDevices = bluetooth.Snapshot(out nextBluetooth, out bluetoothError);
+            if (revision == windowsRevision && nextHid == hidRevision && nextBluetooth == bluetoothRevision) return;
+            WindowsDevice[] found = BatteryProtocols.Merge(system.Concat(hidDevices).Concat(bluetoothDevices), DateTime.UtcNow);
             lock (gate)
             {
-                windowsRevision = revision; DiscoveryError = error;
+                windowsRevision = revision; hidRevision = nextHid; bluetoothRevision = nextBluetooth;
+                DiscoveryError = String.Join(" ", new[] { error, hidError, bluetoothError }.Where(e => !String.IsNullOrEmpty(e)));
                 windowsHeadset = found.Any(d => d.KnownId == "g321"); windowsMouse = found.Any(d => d.KnownId == "m900");
                 headset.Receiver |= windowsHeadset; mouse.Receiver |= windowsMouse;
                 foreach (DeviceData previous in discovered.Values) previous.Receiver = false;
@@ -332,6 +347,6 @@ namespace BateriaHub
             }
             finally { foreach (HidConnection c in connections.Values) c.Dispose(); connections.Clear(); Save(); }
         }
-        public void Dispose() { stopped = true; wake.Set(); worker.Join(2500); windows.Dispose(); }
+        public void Dispose() { stopped = true; wake.Set(); worker.Join(2500); windows.Dispose(); hid.Dispose(); bluetooth.Dispose(); }
     }
 }

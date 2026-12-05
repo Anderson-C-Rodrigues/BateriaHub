@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
+using System.Text;
+using System.Text.RegularExpressions;
 using System.Runtime.InteropServices;
 using System.Threading;
 using Microsoft.Win32.SafeHandles;
@@ -10,7 +12,10 @@ namespace BateriaHub
     internal sealed class HidInfo
     {
         public string Path;
-        public ushort Vendor, Product, Page, Usage, InputLength, FeatureLength;
+        public string Key, ProductName, Manufacturer;
+        public int InterfaceNumber = -1;
+        public List<BatteryField> BatteryFields = new List<BatteryField>();
+        public ushort Vendor, Product, Page, Usage, InputLength, OutputLength, FeatureLength;
         public bool IsHeadset { get { return Vendor == 0x046D && Product == 0x0B39 && Page == 0xFF00 && Usage == 0x0212 && Path.Contains("mi_03") && InputLength > 14 && FeatureLength >= 3; } }
         public bool IsMouse { get { return Vendor == 0x1D57 && (Product == 0xFA65 || Product == 0xFA60) && InputLength >= 5 && (Page == 0x000A || (Page == 0xFF00 && Usage == 1)); } }
     }
@@ -29,6 +34,7 @@ namespace BateriaHub
         [DllImport("setupapi.dll", CharSet = CharSet.Unicode, SetLastError = true)] internal static extern IntPtr SetupDiGetClassDevs(ref Guid guid, IntPtr enumerator, IntPtr parent, uint flags);
         [DllImport("setupapi.dll", SetLastError = true)] internal static extern bool SetupDiEnumDeviceInterfaces(IntPtr set, IntPtr device, ref Guid guid, uint index, ref InterfaceData data);
         [DllImport("setupapi.dll", CharSet = CharSet.Unicode, SetLastError = true)] internal static extern bool SetupDiGetDeviceInterfaceDetail(IntPtr set, ref InterfaceData data, IntPtr detail, uint size, out uint required, IntPtr device);
+        [DllImport("setupapi.dll", EntryPoint = "SetupDiGetDeviceInterfaceDetailW", CharSet = CharSet.Unicode, SetLastError = true)] internal static extern bool DetailWithDevice(IntPtr set, ref InterfaceData data, IntPtr detail, uint size, out uint required, ref WindowsPnp.DeviceInfo device);
         [DllImport("setupapi.dll")] internal static extern bool SetupDiDestroyDeviceInfoList(IntPtr set);
         [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] internal static extern SafeFileHandle CreateFile(string path, uint access, uint share, IntPtr security, uint creation, uint flags, IntPtr template);
         [DllImport("hid.dll", SetLastError = true)] internal static extern bool HidD_GetAttributes(SafeFileHandle handle, ref Attributes attributes);
@@ -36,11 +42,16 @@ namespace BateriaHub
         [DllImport("hid.dll")] internal static extern bool HidD_FreePreparsedData(IntPtr data);
         [DllImport("hid.dll")] internal static extern int HidP_GetCaps(IntPtr data, out Caps caps);
         [DllImport("hid.dll", SetLastError = true)] internal static extern bool HidD_SetFeature(SafeFileHandle handle, byte[] data, int size);
+        [DllImport("hid.dll", SetLastError = true)] internal static extern bool HidD_GetFeature(SafeFileHandle handle, [In, Out] byte[] data, int size);
+        [DllImport("hid.dll")] static extern bool HidD_GetProductString(SafeFileHandle handle, [Out] byte[] value, int size);
+        [DllImport("hid.dll")] static extern bool HidD_GetManufacturerString(SafeFileHandle handle, [Out] byte[] value, int size);
+        [DllImport("hid.dll")] internal static extern int HidP_GetSpecificValueCaps(int type, ushort page, ushort link, ushort usage, IntPtr caps, ref ushort length, IntPtr preparsed);
+        [DllImport("hid.dll")] internal static extern int HidP_GetUsageValue(int type, ushort page, ushort link, ushort usage, out uint value, IntPtr preparsed, byte[] report, uint length);
         [DllImport("hid.dll")] internal static extern bool HidD_FlushQueue(SafeFileHandle handle);
         [DllImport("kernel32.dll", SetLastError = true)] internal static extern bool ReadFile(SafeFileHandle handle, byte[] buffer, int count, out int read, IntPtr overlapped);
         [DllImport("kernel32.dll", SetLastError = true)] internal static extern bool CancelIoEx(SafeFileHandle handle, IntPtr overlapped);
 
-        internal static List<HidInfo> Enumerate()
+        internal static List<HidInfo> Enumerate(bool allDevices = false)
         {
             List<HidInfo> list = new List<HidInfo>();
             Guid guid; HidD_GetHidGuid(out guid);
@@ -64,9 +75,10 @@ namespace BateriaHub
                     try
                     {
                         Marshal.WriteInt32(detail, IntPtr.Size == 8 ? 8 : 6);
-                        if (!SetupDiGetDeviceInterfaceDetail(set, ref data, detail, required, out required, IntPtr.Zero)) continue;
+                        WindowsPnp.DeviceInfo deviceInfo = new WindowsPnp.DeviceInfo { Size = Marshal.SizeOf(typeof(WindowsPnp.DeviceInfo)) };
+                        if (!DetailWithDevice(set, ref data, detail, required, out required, ref deviceInfo)) continue;
                         string path = Marshal.PtrToStringUni(IntPtr.Add(detail, 4)).ToLowerInvariant();
-                        if (!path.Contains("vid_046d&pid_0b39") && !path.Contains("vid_1d57&pid_fa65") && !path.Contains("vid_1d57&pid_fa60")) continue;
+                        if (!allDevices && !path.Contains("vid_046d&pid_0b39") && !path.Contains("vid_1d57&pid_fa65") && !path.Contains("vid_1d57&pid_fa60")) continue;
                         using (SafeFileHandle handle = CreateFile(path, 0, 3, IntPtr.Zero, 3, 0, IntPtr.Zero))
                         {
                             if (handle.IsInvalid) continue;
@@ -78,7 +90,14 @@ namespace BateriaHub
                             {
                                 Caps caps;
                                 if (HidP_GetCaps(preparsed, out caps) != 0x110000) continue;
-                                list.Add(new HidInfo { Path = path, Vendor = attributes.Vendor, Product = attributes.Product, Page = caps.Page, Usage = caps.Usage, InputLength = caps.InputLength, FeatureLength = caps.FeatureLength });
+                                byte[] text = new byte[512];
+                                string productName = HidD_GetProductString(handle, text, text.Length) ? Encoding.Unicode.GetString(text).TrimEnd('\0') : "";
+                                Array.Clear(text, 0, text.Length);
+                                string manufacturer = HidD_GetManufacturerString(handle, text, text.Length) ? Encoding.Unicode.GetString(text).TrimEnd('\0') : "";
+                                Match iface = Regex.Match(path, "mi_([0-9a-f]{2})");
+                                HidInfo item = new HidInfo { Path = path, Key = WindowsPnp.ContainerFor(set, ref deviceInfo) ?? DeviceDiscovery.StableId(path), ProductName = productName, Manufacturer = manufacturer, InterfaceNumber = iface.Success ? Convert.ToInt32(iface.Groups[1].Value, 16) : -1, Vendor = attributes.Vendor, Product = attributes.Product, Page = caps.Page, Usage = caps.Usage, InputLength = caps.InputLength, OutputLength = caps.OutputLength, FeatureLength = caps.FeatureLength };
+                                if (allDevices && caps.FeatureValues > 0) item.BatteryFields = BatteryField.Read(preparsed, caps.FeatureValues);
+                                list.Add(item);
                             }
                             finally { HidD_FreePreparsedData(preparsed); }
                         }

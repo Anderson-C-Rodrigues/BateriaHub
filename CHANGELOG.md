@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.3.0 — 2026-12-05
+
+- Leitura direta do Battery Service em Bluetooth LE e do Battery Strength padrão em relatórios HID Feature.
+- Leitores de bateria para famílias de receptores Redragon Areson, Sinowealth, Compx e Evision, com seleção estrita de IDs e capacidades.
+- Confirmação de conexão quando disponível, checksums, sequência e validação de porcentagens; comandos desconhecidos não são enviados.
+- Provedores independentes e agrupamento por container, sem renovar horários de leituras antigas ao atualizar outra fonte.
+- Tela **Compatibilidade e diagnóstico**, exportação local sem serial/MAC/caminho, atalho e guia para testar em outro PC sem conhecer o modelo.
+- 132 verificações automatizadas e manutenção do filtro contra periféricos com fio sem bateria.
+
+Os novos leitores ainda precisam de validação nos periféricos correspondentes. Fones Redragon usam Windows/Bluetooth/HID padrão quando disponíveis; não há protocolo USB específico confirmado para todos os modelos. Não há garantia de cobertura da maioria do catálogo da marca.
+
 ## 0.2.1 — 2026-12-05
 
 - Filtra periféricos USB sem bateria, evitando teclados e outros aparelhos com fio na lista.

@@ -1,6 +1,7 @@
 # Dados locais de quem usa o aplicativo
 /data/
 /diagnostico.json
+/compatibilidade.json
 /test-results.txt
 /test-state-*/
 

@@ -17,6 +17,8 @@ $packageFiles = @(
     (Join-Path $projectFolder 'Iniciar.cmd'),
     (Join-Path $projectFolder 'Abrir painel.cmd'),
     (Join-Path $projectFolder 'Personalizar.cmd'),
+    (Join-Path $projectFolder 'Testar compatibilidade.cmd'),
+    (Join-Path $projectFolder 'TESTE_EM_OUTRO_PC.md'),
     (Join-Path $projectFolder 'LEIA-ME.md'),
     (Join-Path $projectFolder 'LICENSE'),
     (Join-Path $projectFolder 'THIRD_PARTY_NOTICES.md'),

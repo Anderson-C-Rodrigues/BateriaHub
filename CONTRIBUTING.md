@@ -19,6 +19,9 @@ O app inicia normalmente na bandeja. Uma segunda execução abre a instância ex
 | Arquivo | Responsabilidade |
 | --- | --- |
 | `NativeHid.cs` | Enumeração e comunicação HID no Windows |
+| `BatteryReaders.cs` | Validação dos protocolos, leitura HID de bateria e famílias Redragon permitidas |
+| `BluetoothBattery.cs` | Leitura Win32 do serviço Battery Service em dispositivos BLE emparelhados |
+| `CompatibilityForm.cs` | Diagnóstico por modelo/capacidades, sem exportar identidade bruta |
 | `WindowsDevices.cs` | Descoberta de containers e propriedades de bateria/conexão do Windows, sem consultas USB a modelos desconhecidos |
 | `Monitor.cs` | Decodificação, confirmação das leituras, estado e histórico |
 | `Alerts.cs` | Política de avisos e persistência das preferências |
@@ -41,6 +44,8 @@ Para uma mudança de USB ou bateria, valide também com o aparelho real:
 4. Receptor removido e reconectado, incluindo a recuperação das leituras.
 
 A CI roda em uma máquina sem os dispositivos. Teste automatizado aprovado não significa suporte físico confirmado.
+
+Novos leitores precisam manter seleção estrita de VID/PID, interface, usage e tamanho do relatório. Um fornecedor de chips atende muitas marcas e protocolos. Não envie consultas de mouse a fones ou teclados só porque compartilham VID. O leitor padrão HID consulta apenas Feature de bateria; a lista de diagnóstico consulta descritores, sem capturar input do usuário. No Bluetooth, valide a estrutura Win32 e force leitura do dispositivo para não confundir cache do pareamento com conexão viva.
 
 Para a leitura genérica, teste também: sem Bluetooth disponível; aparelho emparelhado e desconectado; conexão sem propriedade de bateria; porcentagens 0/100 e sentinelas 101/255; reconexão com a mesma personalização; mais de dois aparelhos; ocultar e reexibir; falha ou demora do catálogo do Windows. Não use apenas presença no PnP como prova de conexão. A identidade local usa um hash do container, agrupando interfaces do mesmo dispositivo e evitando registrar o identificador bruto no perfil.
 

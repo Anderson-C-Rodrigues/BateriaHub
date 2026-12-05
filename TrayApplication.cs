@@ -27,6 +27,8 @@ namespace BateriaHub
         Dashboard panel;
         SettingsForm settingsForm;
         NotificationHistoryForm notificationHistory;
+        CompatibilityForm compatibilityForm;
+        readonly EventWaitHandle compatibilityEvent;
         string iconSignature = "";
         bool disposed;
         public Preferences Settings { get; private set; }
@@ -38,9 +40,9 @@ namespace BateriaHub
         public bool ShouldAnimate { get { return !Settings.ReduceMotion && Devices != null && Devices.Any(d => d.Online && d.Charge == ChargeState.Charging); } }
         public double Phase { get { return Settings.ReduceMotion ? -1 : (DateTime.UtcNow.TimeOfDay.TotalSeconds % 2.3) / 2.3; } }
         public string Summary { get { return Devices == null ? "Procurando dispositivos" : String.Join(" · ", Devices.Select(d => d.Name + ": " + Theme.Level(d) + ", " + Theme.Status(d))); } }
-        public TrayApplication(BatteryMonitor monitor, string folder, EventWaitHandle open, EventWaitHandle showPanel, EventWaitHandle exit, EventWaitHandle test, EventWaitHandle settings, bool panelAtStart)
+        public TrayApplication(BatteryMonitor monitor, string folder, EventWaitHandle open, EventWaitHandle showPanel, EventWaitHandle exit, EventWaitHandle test, EventWaitHandle settings, bool panelAtStart, EventWaitHandle compatibility = null)
         {
-            this.monitor = monitor; openEvent = open; panelEvent = showPanel; exitEvent = exit; testEvent = test; settingsEvent = settings;
+            this.monitor = monitor; openEvent = open; panelEvent = showPanel; exitEvent = exit; testEvent = test; settingsEvent = settings; compatibilityEvent = compatibility;
             settingsPath = Path.Combine(folder, "settings.json"); Settings = Preferences.Load(settingsPath); alerts = new AlertPolicy(Settings.AlertHistory); Settings.AlertHistory = alerts.Memory;
             menu = new ContextMenuStrip { BackColor = Theme.Surface, ForeColor = Theme.Ink, Font = new Font("Segoe UI", 10), ShowImageMargin = false };
             devicesItem = new ToolStripMenuItem("Dispositivos");
@@ -49,6 +51,7 @@ namespace BateriaHub
             menu.Items.Add("Abrir painel completo", null, (s, e) => OpenPanel());
             menu.Items.Add("Personalizar e configurar…", null, (s, e) => OpenSettings());
             menu.Items.Add("Atualizar agora", null, (s, e) => Refresh());
+            menu.Items.Add("Compatibilidade e diagnóstico…", null, (s, e) => OpenCompatibility());
             menu.Items.Add("Testar notificação", null, (s, e) => TestNotification());
             snoozeItem = new ToolStripMenuItem("Pausar avisos por 1 hora", null, (s, e) => ToggleSnooze()); menu.Items.Add(snoozeItem);
             menu.Items.Add("Histórico de avisos", null, (s, e) => OpenNotificationHistory());
@@ -72,6 +75,7 @@ namespace BateriaHub
             if (panelEvent.WaitOne(0)) OpenPanel();
             if (testEvent.WaitOne(0)) TestNotification();
             if (settingsEvent.WaitOne(0)) OpenSettings();
+            if (compatibilityEvent != null && compatibilityEvent.WaitOne(0)) OpenCompatibility();
             if (!Paused) foreach (DeviceView d in Devices) foreach (BatteryAlert alert in alerts.Evaluate(d, Settings.Alerts && d.Style.LowAlerts, Settings.FullAlerts && d.Style.FullAlerts, d.Style.LowThreshold)) Notify(alert, Settings);
             if (alerts.Changed) { SaveSettings(); alerts.Changed = false; }
             string catalogKey = String.Join("|", Devices.Select(d => d.Id));
@@ -153,6 +157,12 @@ namespace BateriaHub
             if (notificationHistory != null && !notificationHistory.IsDisposed) { Theme.Open(notificationHistory); return; }
             notificationHistory = new NotificationHistoryForm(this); notificationHistory.FormClosed += (s, e) => notificationHistory = null; Theme.Open(notificationHistory);
         }
+        public void OpenCompatibility()
+        {
+            flyout.Hide();
+            if (compatibilityForm == null || compatibilityForm.IsDisposed) compatibilityForm = new CompatibilityForm();
+            Theme.Open(compatibilityForm);
+        }
         public bool ApplySettings(Preferences draft, bool startup)
         {
             bool oldStartup = IsStartupEnabled();
@@ -184,6 +194,7 @@ namespace BateriaHub
                 disposed = true; timer.Stop(); timer.Dispose(); SaveSettings(); toasts.Dispose(); flyout.Dispose(); if (panel != null) panel.Dispose();
                 if (settingsForm != null && !settingsForm.IsDisposed) settingsForm.Dispose();
                 if (notificationHistory != null && !notificationHistory.IsDisposed) notificationHistory.Dispose();
+                if (compatibilityForm != null && !compatibilityForm.IsDisposed) compatibilityForm.Dispose();
                 foreach (NotifyIcon deviceTray in deviceTrays.Values) { deviceTray.Visible = false; Icon icon = deviceTray.Icon; deviceTray.Dispose(); icon.Dispose(); }
                 tray.Visible = false; Icon old = tray.Icon; tray.Dispose(); old.Dispose(); menu.Dispose(); IconAssets.Clear();
             }

@@ -48,7 +48,11 @@ O G321 é lido diretamente pelo receptor LIGHTSPEED, na interface HID FF00:0212.
 
 O DELUX M900 Pro é lido passivamente pelo receptor Xenta 1D57:FA60/FA65, com os modelos de relatório 30/50 e eventos 40/41. Nada é enviado ao mouse. O estado 3 indica **Carregando** (inclusive na base) e o estado 2 indica **Carga completa**. Ambos passam pela confirmação em duas mensagens consecutivas. Durante a carga, a porcentagem enviada pode ficar congelada; o app separa a última leitura conhecida e aguarda o sinal de carga completa em vez de mostrar uma progressão inventada. Em repouso, desligado ou sem uma leitura nova, a porcentagem anterior fica somente no histórico.
 
-A leitura genérica usa as propriedades de bateria e conexão do Windows, incluindo aparelhos Bluetooth cujo driver disponibilize esses dados. Não realiza pareamento nem consulta GATT direta. O driver pode manter uma porcentagem em cache mesmo conectado. O fallback de bateria Bluetooth é uma propriedade opcional do driver, sem contrato público garantido pela Microsoft. Outros receptores proprietários podem ser detectados sem que sua bateria esteja acessível. A descoberta de teclados foi conferida neste PC; a leitura genérica ainda precisa de validação com periféricos Bluetooth reais. Revisões diferentes dos receptores USB dedicados também precisam de validação.
+A leitura genérica usa as propriedades de bateria e conexão do Windows, leitura direta do serviço Battery Service de Bluetooth LE e o campo HID Battery Strength em relatórios Feature. Para Bluetooth LE, emparelhe primeiro pelo Windows. O app não faz pareamento e não lê teclas, movimento ou áudio. Quando há várias baterias expostas pelo serviço, usa o menor valor válido recebido. O driver ou receptor pode manter valores em cache; o fallback de propriedade Bluetooth do Windows é opcional e sem contrato público garantido pela Microsoft.
+
+Há leitores de bateria para receptores específicos Redragon Areson, Sinowealth, Compx e Evision. São selecionados por VID/PID e capacidades de interface, sem experimentar comandos em outros modelos. Os novos leitores ainda precisam de validação no hardware correspondente. Para fones Redragon, os caminhos disponíveis são Windows, Bluetooth e HID padrão; não há protocolo USB específico implementado para todos os Zeus Pro/Ire Pro. Consulte **TESTE_EM_OUTRO_PC.md**.
+
+Abra **Testar compatibilidade.cmd**, ou **Compatibilidade e diagnóstico** na bandeja, para identificar aparelhos e leitores. A lista de diagnóstico pode incluir aparelhos com fio sem alterar o painel ou os ícones. **Exportar diagnóstico** salva um JSON local com modelos, fabricantes, VID/PID e capacidades, sem serial, endereço Bluetooth ou caminho de dispositivo. O app não envia o arquivo automaticamente.
 
 Não altera DPI, botões, áudio, iluminação nem firmware. Não acessa microfone, não abre portas de rede e não envia dados para a internet. Preferências e histórico ficam na subpasta **data**. Não precisa de administrador em condições normais; se outro programa bloquear o receptor, o painel informa o erro e tenta reconectar.
 
@@ -64,9 +68,11 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1
 & .\artifacts\build\BateriaHub.exe --panel
 & .\artifacts\build\BateriaHub.exe --notification-test
 & .\artifacts\build\BateriaHub.exe --settings
+& .\artifacts\build\BateriaHub.exe --compatibility
+& .\artifacts\build\BateriaHub.exe --diagnostic
 & .\artifacts\build\BateriaHub.exe --exit
 ```
 
 O teste grava **test-results.txt** ao lado do executável compilado. O diagnóstico aguarda 12 segundos e grava **diagnostico.json**, com leituras, horário e capacidades das interfaces, sem números de série ou endereços dos dispositivos; ele não modifica o histórico. Evite executá-lo com o monitoramento aberto para não fazer duas consultas simultâneas. As opções `--panel`, `--notification-test`, `--settings` e `--exit` enviam o pedido à instância existente. O modo padrão e `--tray` iniciam sem janela. O ZIP de distribuição não inclui ferramentas de compilação nem dados de outra instalação.
 
-O código dos decodificadores e da interface é próprio. Fatos dos protocolos foram consultados nas implementações públicas [G321 Studio](https://github.com/gleyssonsc/g321-studio), [BatteryHub / G321](https://github.com/ferloom/Wireless-Device-Battery-Monitor/blob/main/src/drivers/logitech_g321.rs), [BatteryTray / Xenta](https://github.com/qu1ncky/BatteryTray/blob/main/src/providers/xenta.rs) e [DELUX M900 / Omarchy](https://github.com/AeonArcHQ/omarchy-delux-m900). Aplicativo independente, sem afiliação com Logitech ou DELUX.
+O código dos decodificadores e da interface é próprio. Os fatos dos protocolos e as referências estão em **THIRD_PARTY_NOTICES.md**. Aplicativo independente, sem afiliação com Logitech, DELUX, Redragon ou Microsoft.

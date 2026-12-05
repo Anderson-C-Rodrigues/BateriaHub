@@ -19,6 +19,11 @@ namespace BateriaHub
         {
             string folder = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "data");
             if (args.Contains("--self-test")) return Tests.Run(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "test-results.txt"));
+            if (args.Contains("--diagnostic"))
+            {
+                try { CompatibilityReport.Save(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "compatibilidade.json"), CompatibilityReport.Read()); return 0; }
+                catch (Exception) { return 1; }
+            }
             if (args.Contains("--probe"))
             {
                 string output = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "diagnostico.json");
@@ -37,6 +42,7 @@ namespace BateriaHub
             using (EventWaitHandle exit = new EventWaitHandle(false, EventResetMode.AutoReset, "Local\\BateriaHub.Exit"))
             using (EventWaitHandle test = new EventWaitHandle(false, EventResetMode.AutoReset, "Local\\BateriaHub.Test"))
             using (EventWaitHandle settings = new EventWaitHandle(false, EventResetMode.AutoReset, "Local\\BateriaHub.Settings"))
+            using (EventWaitHandle compatibility = new EventWaitHandle(false, EventResetMode.AutoReset, "Local\\BateriaHub.Compatibility"))
             {
                 if (!first)
                 {
@@ -44,6 +50,7 @@ namespace BateriaHub
                     else if (args.Contains("--panel")) panel.Set();
                     else if (args.Contains("--notification-test")) test.Set();
                     else if (args.Contains("--settings")) settings.Set();
+                    else if (args.Contains("--compatibility")) compatibility.Set();
                     else open.Set();
                     return 0;
                 }
@@ -51,9 +58,10 @@ namespace BateriaHub
                 SetProcessDPIAware();
                 Application.EnableVisualStyles(); Application.SetCompatibleTextRenderingDefault(false);
                 using (BatteryMonitor monitor = new BatteryMonitor(folder))
-                using (TrayApplication app = new TrayApplication(monitor, folder, open, panel, exit, test, settings, args.Contains("--panel")))
+                using (TrayApplication app = new TrayApplication(monitor, folder, open, panel, exit, test, settings, args.Contains("--panel"), compatibility))
                 {
                     if (args.Contains("--settings")) app.OpenSettings();
+                    if (args.Contains("--compatibility")) app.OpenCompatibility();
                     Application.Run(app);
                 }
             }
