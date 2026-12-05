@@ -4,6 +4,8 @@ Aplicativo local para Windows com detecção automática de periféricos. Lê po
 
 ## Uso
 
+- Periféricos USB sem bateria disponível ficam fora da lista. Na bandeja individual entram apenas aparelhos com leitura ou estado de carga atual, ou com receptor sem fio integrado presente. Bluetooth sem bateria pode aparecer no painel, mas não cria ícone individual. Se nenhum aparelho se qualificar, o ícone principal mantém o acesso ao app.
+
 - Para outros modelos, conecte ou emparelhe o aparelho no Windows, ligue-o e clique em **Atualizar**. O catálogo é consultado automaticamente a cada 30 segundos. A lista é dinâmica e o resumo tem botões **Anterior** e **Próximos** quando há mais de dois aparelhos.
 - **Bateria não informada** significa que o aparelho foi detectado, mas o Windows não forneceu uma porcentagem. Não há um comando USB universal para obter esse valor. **Conexão não confirmada** indica que a detecção não comprovou uma conexão atual; valores anteriores não são apresentados como bateria atual.
 - Mantenha os receptores USB conectados e ligue os dispositivos. O mouse pode precisar de um movimento ou clique para sair do repouso.

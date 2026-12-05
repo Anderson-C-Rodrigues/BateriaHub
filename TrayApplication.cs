@@ -94,12 +94,13 @@ namespace BateriaHub
             {
                 Icon old = tray.Icon; tray.Icon = Theme.Icon(trayColor, minimum, charging); old.Dispose(); iconSignature = signature;
             }
-            tray.Visible = !Settings.SeparateTrayIcons || Devices.Length == 0;
-            foreach (string id in deviceTrays.Keys.Where(id => !Devices.Any(d => d.Id == id)).ToArray())
+            DeviceView[] trayDevices = Settings.SeparateTrayIcons ? Devices.Where(DeviceDiscovery.ShowTrayDevice).ToArray() : new DeviceView[0];
+            tray.Visible = trayDevices.Length == 0;
+            foreach (string id in deviceTrays.Keys.Where(id => !trayDevices.Any(d => d.Id == id)).ToArray())
             {
                 NotifyIcon removed = deviceTrays[id]; removed.Visible = false; Icon old = removed.Icon; removed.Dispose(); old.Dispose(); deviceTrays.Remove(id); deviceSignatures.Remove(id);
             }
-            foreach (DeviceView d in Devices)
+            foreach (DeviceView d in trayDevices)
             {
                 NotifyIcon deviceTray;
                 if (!deviceTrays.TryGetValue(d.Id, out deviceTray))

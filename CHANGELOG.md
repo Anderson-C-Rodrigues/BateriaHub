@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.2.1 — 2026-12-05
+
+- Filtra periféricos USB sem bateria, evitando teclados e outros aparelhos com fio na lista.
+- Ícones individuais da bandeja ficam restritos a leituras/estados de carga atuais e receptores sem fio com integração compatível.
+- Remove ícones individuais ao desconectar e mantém o ícone principal quando nenhum aparelho se qualifica.
+- Preserva preferências e o acompanhamento dos dispositivos sem fio compatíveis.
+- 102 verificações automatizadas, incluindo regressões do filtro e da bandeja.
+
 ## 0.2.0 — 2026-12-03
 
 - Detecção automática de outros periféricos pelo catálogo e pelas propriedades de dispositivos do Windows.

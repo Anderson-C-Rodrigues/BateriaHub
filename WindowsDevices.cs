@@ -59,7 +59,14 @@ namespace BateriaHub
         {
             string c = (categories ?? "").ToLowerInvariant();
             if (c.Contains("computer.") || c.Contains("display.") || c.Contains("printer") || c.Contains("storage")) return false;
-            return bluetooth || battery.HasValue || c.Contains("input") || c.Contains("audio");
+            return bluetooth || battery.HasValue;
+        }
+        public static bool ShowTrayDevice(DeviceView device)
+        {
+            if (device == null || !device.Receiver || (device.Style != null && device.Style.Hidden)) return false;
+            // Known wireless USB integrations remain available while the device sleeps.
+            if (device.Id == "g321" || device.Id == "m900") return true;
+            return device.Online && (device.Level.HasValue || device.Charge == ChargeState.Charging || device.Charge == ChargeState.Full);
         }
         public static string Container(string value)
         {
